@@ -49,6 +49,8 @@ def run(sb: str, pb: str, ab: str):
         del w.plat.artifacts[h]
     if pb == "corrupts":
         w.plat.corrupt(h, "C")
+    # a stranger files junk under this digest: it must not pass for the artifact
+    w.record.post(Entry("ARTIFACT", h, b"junk"))
     # service window: an honest authority may take all of it before it complains
     w.tick(W_SRV - HOUR)
     if ab == "honest":
@@ -76,13 +78,13 @@ def run(sb: str, pb: str, ab: str):
     if pb in ("honest", "corrupts-later"):
         for e in roles.platform_watch(w.record.view(), w.plat):
             w.record.post(e)
-    # a stranger adds noise
+    # the stranger adds more noise
     w.record.post(Entry("REFUTATION", h, st.make_refutation(SigningKey.generate("submitter"), h, os.urandom(32))))
     w.record.post(Entry("STATEMENT", h, b"junk"))
     # answers: a day before the deadline, and at least a day after the last delivery
     w.tick(max(DAY, due - DAY - w.clock()))
     if ab == "honest":                                      # look again: a complaint may be cured
-        have |= roles.authority_watch(w.record.view(), w.auth, w.inf.vk, w.ctx, "acme",
+        have |= roles.authority_watch(w.record.view(), w.auth, w.inf.vk, w.ctx,
                                       w.plat.get_artifact)[0]
     truth = reveal(art, w.auth)
     ss = w.auth.kem.decapsulate(art.ct)

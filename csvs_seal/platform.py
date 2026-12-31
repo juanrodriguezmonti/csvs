@@ -105,7 +105,7 @@ class BlindPlatform:
                 self.entries_list.append((program, h))
                 self.leaves.append(log_leaf(program, h))
                 size = len(self.leaves)
-                rc = make_receipt(self.inf, program, h, size - 1, size, self.root(size))
+                rc = make_receipt(self.inf, program, prog.fp_auth, prog.ctx, h, size - 1, size, self.root(size))
                 self.artifacts[h] = (artifact, vk_sub, rc.encode())
                 self._save_artifact(h)
         return {"receipt": rc.encode(), "checkpoint": self.checkpoint(rc.size).encode(),

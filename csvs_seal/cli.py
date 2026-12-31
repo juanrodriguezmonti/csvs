@@ -149,6 +149,12 @@ def cmd_submit(a):
         print(f"the platform did not accept the artifact ({e}); filing it directly in the record")
         _post(a, "ARTIFACT", art.digest(), enc(data, sub.vk))
         return
+    from .roles import usable_receipt
+    if not usable_receipt(out["receipt"], data, _read_pub(a.platform_pub)):
+        print("the receipt is not signed by the pinned platform key, or names another artifact, "
+              "authority or context; filing the artifact directly in the record")
+        _post(a, "ARTIFACT", art.digest(), enc(data, sub.vk))
+        return
     _post(a, "RECEIPT", art.digest(), out["receipt"])
     rc = st.Receipt.decode(out["receipt"])
     _wr(a.o or a.artifact.rsplit(".", 1)[0] + ".receipt", enc(out["receipt"], out["checkpoint"], enc(*out["proof"])))
@@ -189,8 +195,8 @@ def cmd_verify(a):
         rc_b, cp_b, proof = dec(_rd(a.receipt), 3)
         rc = st.Receipt.decode(rc_b)
         vk_inf = _read_pub(a.platform_pub)
-        if not rc.verify(vk_inf) or rc.h_art != art.digest():
-            print("FAIL: receipt does not verify or names another artifact")
+        if not rc.files(art.digest(), art.T.fp_auth, art.T.ctx, vk_inf):
+            print("FAIL: receipt does not verify or names another artifact, authority or context")
             return 1
         if not merkle.verify_inclusion(rc.index, rc.size, log_leaf(rc.program, rc.h_art), dec(proof), rc.root):
             print("FAIL: inclusion proof")
@@ -241,6 +247,11 @@ def cmd_duplicate(a):
     auth = AuthorityKey.from_file(_rd(a.key))
     h = A.Artifact.decode(_rd(a.artifact)).digest()
     prior = A.Artifact.decode(_rd(a.prior)).digest()
+    from .roles import is_open
+    view = _record(a).view()
+    if not (is_open(view, auth.public().vk, h) and is_open(view, auth.public().vk, prior)):
+        sys.exit("both artifacts must be open in the record first: an earlier DUPLICATE would tell "
+                 "the platform what a sealed report is about")
     _wr(a.o, st.stmt_duplicate(auth, h, prior).encode())
 
 
@@ -258,7 +269,7 @@ def cmd_watch(a):
     auth = AuthorityKey.from_file(_rd(a.key))
     plat, rec = _platform(a.url), _record(a)
     have, complaints = authority_watch(rec.view(), auth, _read_pub(a.platform_pub), a.context.encode(),
-                                       a.program, plat.get_artifact)
+                                       plat.get_artifact)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     for h, (art, vk) in have.items():
@@ -404,6 +415,7 @@ def cmd_inspect(a):
             rc_b, cp_b, proof = dec(data, 3)
             rc = st.Receipt.decode(rc_b)
             print(f"receipt: program {rc.program}, H_art {rc.h_art.hex()}, index {rc.index}, size {rc.size}")
+            print(f"  authority {rc.fp_auth.hex()}, context {rc.ctx.decode(errors='replace')}")
             return 0
         print("not a csvs-seal file")
         return 1
@@ -498,6 +510,7 @@ def build() -> argparse.ArgumentParser:
     x.add_argument("--key", required=True)
     x.add_argument("--program", required=True)
     x.add_argument("--url", required=True)
+    x.add_argument("--platform-pub", required=True, help="the pinned platform key, to check the receipt")
     x.add_argument("--timestamp", action="store_true", help="timestamp H_art before submitting")
     rec(x)
     x = c("verify", cmd_verify, "verify an artifact, receipt, time and opening")
@@ -509,16 +522,17 @@ def build() -> argparse.ArgumentParser:
     for f in ("--key", "--artifact", "--sub-pub", "-o"):
         x.add_argument(f, required=True)
     x.add_argument("--partial", help="comma-separated field names to open")
-    x = c("duplicate", cmd_duplicate, "authority: DUPLICATE statement naming an earlier artifact")
+    x = c("duplicate", cmd_duplicate, "authority: DUPLICATE statement naming an earlier artifact, once both are open")
     for f in ("--key", "--artifact", "--prior", "-o"):
         x.add_argument(f, required=True)
+    rec(x)
     x = c("publish", cmd_publish, "publish a statement in the public record")
     x.add_argument("--statement", required=True)
     x.add_argument("--url", help="also copy it to the platform")
     x.add_argument("--program")
     rec(x)
     x = c("watch", cmd_watch, "authority: collect filed artifacts, report missing ones")
-    for f in ("--key", "--url", "--program", "--platform-pub", "--context", "--out"):
+    for f in ("--key", "--url", "--platform-pub", "--context", "--out"):
         x.add_argument(f, required=True)
     rec(x)
     x = c("extend-sign", cmd_extend_sign, "either side: sign a later publication date")

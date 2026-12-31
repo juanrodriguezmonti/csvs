@@ -14,9 +14,9 @@ csvs-seal serve --key platform.key --program acme --manifest acme.manifest --con
 sleep 2
 csvs-seal keygen -o me.key
 csvs-seal seal --key me.key --manifest acme.manifest --pin acme.pin --context acme.example/bugbounty --publish-on 2027-04-01 --field title="IDOR in /api/invoices" --field asset=api.acme.example --field weakness=CWE-639 --field details="..." -o report.csvs --bundle report.bundle
-csvs-seal submit --artifact report.csvs --key me.key --program acme --url http://127.0.0.1:8080 --timestamp --local-tsa tsa $R -o report.receipt
+csvs-seal submit --artifact report.csvs --key me.key --program acme --platform-pub platform.key.pub --url http://127.0.0.1:8080 --timestamp --local-tsa tsa $R -o report.receipt
 csvs-seal verify --artifact report.csvs --receipt report.receipt --platform-pub platform.key.pub --pin acme.pin --manifest acme.manifest --sub-pub me.key.pub --timestamp report.csvs.tsr --tsa-root tsa/root.pem
-csvs-seal watch --key acme.key --url http://127.0.0.1:8080 --program acme --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
+csvs-seal watch --key acme.key --url http://127.0.0.1:8080 --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
 F=$(ls inbox/*.csvs); csvs-seal open --key acme.key --artifact $F --sub-pub ${F%.csvs}.pub -o report.open
 J="csvs-seal judge --artifact report.csvs --url http://127.0.0.1:8080 --manifest acme.manifest --pin acme.pin --platform-pub platform.key.pub --context acme.example/bugbounty $R"
 $J
@@ -26,8 +26,9 @@ $J
 csvs-seal publish --statement report.open $R; $J
 echo "--- platform down: direct filing"
 csvs-seal seal --key me.key --manifest acme.manifest --pin acme.pin --context acme.example/bugbounty --publish-on 90 --field report=two -o r2.csvs --bundle r2.bundle
-csvs-seal submit --artifact r2.csvs --key me.key --program acme --url http://127.0.0.1:9 $R
-csvs-seal watch --key acme.key --url http://127.0.0.1:8080 --program acme --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
+csvs-seal submit --artifact r2.csvs --key me.key --program acme --platform-pub platform.key.pub --url http://127.0.0.1:9 $R
+csvs-seal watch --key acme.key --url http://127.0.0.1:8080 --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
+csvs-seal duplicate --key acme.key --artifact r2.csvs --prior report.csvs -o dup $R || echo "(refused while a report is sealed, as intended)"
 csvs-seal dispute --key me.key --artifact r2.csvs $R
 csvs-seal refute --key me.key --bundle r2.bundle -o arb.coins; csvs-seal refute --key me.key --bundle r2.bundle $R || echo "(refused without --disclose, as intended)"
 csvs-seal inspect r2.csvs | head -4; csvs-seal inspect record.cfg | head -2

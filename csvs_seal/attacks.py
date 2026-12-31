@@ -126,7 +126,7 @@ class World:
     def watch(self) -> dict:
         """One pass of an honest authority; posts its MISSING complaints."""
         have, complaints = roles.authority_watch(self.record.view(), self.auth, self.inf.vk, self.ctx,
-                                                 "acme", self.plat.get_artifact)
+                                                 self.plat.get_artifact)
         for e in complaints:
             self.record.post(e)
         return have

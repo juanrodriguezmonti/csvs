@@ -72,11 +72,12 @@ class Filing:
 
 
 def filing(ev: Evidence) -> Filing | None:
-    """The earliest valid filing of H_art: a receipt under pk_inf, or the artifact itself."""
+    """The earliest valid filing of H_art: a receipt under pk_inf that names this authority and
+    context, or the artifact itself."""
     times, receipted, direct, at, vk = [], False, None, None, None
     for i, body in ev.view.find("RECEIPT", ev.h_art):
         rc = _safe(Receipt.decode, body)
-        if rc and rc.h_art == ev.h_art and rc.verify(ev.vk_inf):
+        if rc and rc.files(ev.h_art, ev.fp_auth_pinned, ev.ctx, ev.vk_inf):
             receipted = True
             times.append(ev.view.time(i))
     for i, body in ev.view.find("ARTIFACT", ev.h_art):

@@ -2,6 +2,33 @@
 
 The paper and the code share version numbers from version 5 on.
 
+## 7.0.0 (CSVS-v6, December 2026)
+
+The protocol string stays `CSVS-v6`: artifacts, fingerprints and the known-answer vector do not
+change. Receipts gain two fields, so receipts of 6.0.0 are not read. Details are in Appendix C of
+the paper.
+
+**Corrected**
+- Receipts name the authority's fingerprint and the context. In 6.0.0 they named only a program,
+  which the authority checked and the judge did not, so a platform could receipt a report under
+  another program, withhold it, and get an honest authority blamed for silence.
+- A junk `ARTIFACT` entry no longer counts as an answer to `MISSING`. In 6.0.0 it kept an honest
+  platform from answering, and the judge blamed the platform.
+- `DUPLICATE` waits until both artifacts are open in the record. An earlier one confirms a guess
+  about a sealed report.
+- The judge no longer stops on malformed entries. In 6.0.0 anyone could post a receipt with an
+  oversized integer, and an authority a `REJECT` without a readable type, and the judge raised an
+  exception instead of giving a verdict. Such a receipt also stopped the authority's `watch`.
+- The paper says where the submitter's key travels: beside the artifact, as `enc(artifact, vk_sub)`.
+
+**Changed commands**
+- `submit` requires `--platform-pub` and files the artifact itself if the receipt does not check.
+- `duplicate` requires `--record` and `--record-config`. `watch` no longer takes `--program`.
+
+**Tests**
+- Misaddressed receipts, junk filings, malformed entries, and the `DUPLICATE` rule; the stranger in
+  the behaviour matrix now files junk, with a negative control.
+
 ## 6.0.0 (CSVS-v6, December 2026)
 
 Artifacts of CSVS-v5 and CSVS-v6 do not interoperate. Details are in Appendix C of the paper.

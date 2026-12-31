@@ -29,6 +29,14 @@ def int_be(b: bytes) -> int:
     return int.from_bytes(b, "big")
 
 
+def u64(b: bytes) -> int:
+    """Decode a BE64 field. The width is part of the encoding: a longer one would parse here and
+    then fail to re-encode, in the middle of a check that must not fail."""
+    if len(b) != 8:
+        raise DecodeError("not a 64-bit integer")
+    return int_be(b)
+
+
 def lp(x: bytes) -> bytes:
     if len(x) >= 2**32:
         raise ValueError("field too long")

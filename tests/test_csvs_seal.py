@@ -206,6 +206,13 @@ class TestJudge(unittest.TestCase):
 
     def test_matrix_has_teeth(self):
         """Negative controls: undo one v6 rule at a time and the matrix must catch it."""
+        def any_entry(view, h, fp, ctx):                     # v6: junk under the digest was an answer
+            return view.find("ARTIFACT", h) or None
+        case = ("honest", "honest", "false-missing")
+        self.assertTrue(all(matrix.run(*case)[1:3]))
+        with mock.patch.object(roles, "in_record", any_entry):
+            self.assertFalse(matrix.run(*case)[1], "junk filing")
+
         def unsigned(data, vk):                              # v5: anyone's coins count
             _, (msg, _sig) = st.unpack_file(data, "refutation")
             return tuple(dec(msg, 3)[1:])
@@ -269,10 +276,73 @@ class TestJudge(unittest.TestCase):
         w = attacks.World()
         art, b = w.seal()
         other = SigningKey.generate("infrastructure")
-        rc = st.make_receipt(other, "acme", art.digest(), 0, 1, os.urandom(32))
+        rc = st.make_receipt(other, "acme", w.pub.fingerprint(), w.ctx, art.digest(), 0, 1, os.urandom(32))
         roles.file_receipt(w.record, rc.encode())
         w.past_publication()
         self.assertEqual(w.judge(art.digest()).step, "filing")
+
+    def test_a_misaddressed_receipt_files_nothing(self):
+        """A platform that receipts a report under another program, authority or context must not
+        get the authority blamed for a filing it cannot recognise as its own."""
+        for change, usable in (({"program": "other"}, True), ({"fp_auth": os.urandom(32)}, False),
+                               ({"ctx": b"other"}, False)):
+            w = attacks.World()
+            art, _ = w.seal()
+            h = art.digest()
+            rc = replace(st.Receipt.decode(w.plat.submit("acme", art.encode(), w.sub.vk)["receipt"]), **change)
+            rc = replace(rc, sig=st.sign(w.inf.sk, rc.message(), "receipt")).encode()
+            self.assertEqual(roles.usable_receipt(rc, art.encode(), w.inf.vk), usable)
+            roles.file_receipt(w.record, rc)                 # a colluding submitter files it anyway
+            have = w.watch()
+            self.assertEqual(h in have, usable)              # the authority and the judge agree
+            w.past_publication()
+            v = w.judge(h)
+            self.assertEqual((v.step, v.verdict), ("availability", frozenset({"auth"})) if usable
+                             else ("filing", frozenset()))
+            if not usable:                                   # an honest submitter files the artifact
+                roles.file_directly(w.record, art.encode(), w.sub.vk)
+                self.assertIn(h, w.watch())
+
+    def test_junk_under_the_digest_does_not_silence_the_platform(self):
+        w = attacks.World()
+        art, _, _ = w.submit()
+        h = art.digest()
+        w.record.post(Entry("ARTIFACT", h, b"junk"))
+        w.post(st.stmt_missing(w.auth, h))                   # a false complaint
+        for _ in range(2):                                   # it answers, and only once
+            for e in roles.platform_watch(w.record.view(), w.plat):
+                w.record.post(e)
+        self.assertEqual(sum(e.kind == "ARTIFACT" for e in w.record.view().items), 2)
+        w.past_publication()
+        self.assertEqual(w.judge(h).verdict, frozenset({"auth"}))
+
+    def test_malformed_entries_do_not_stop_the_judge(self):
+        w = attacks.World()
+        art, _ = w.seal()
+        h = art.digest()
+        wide = enc(b"RECEIPT", b"acme", w.pub.fingerprint(), w.ctx, h, b"\1" + bytes(9), bytes(8), bytes(32))
+        w.record.post(Entry("RECEIPT", h, st.pack_file("receipt", wide, b"")))   # a stranger, no key
+        w.send(art)
+        self.assertIn(h, w.watch())
+        res = A.reveal(art, w.auth)
+        w.post(st.stmt_open(w.auth, h, res.fields, res.r))
+        self.assertEqual((w.judge(h).step, w.judge(h).verdict), ("opening", frozenset()))
+        for body in ((), (b"\xff",), (b"AEAD", b"x")):       # signed by the authority: its fault
+            w = attacks.World()
+            art, _, _ = w.submit()
+            w.post(st.make_statement(w.auth, "REJECT", art.digest(), *body))
+            w.past_publication()
+            self.assertEqual(w.judge(art.digest()).verdict, frozenset({"auth"}))
+
+    def test_duplicate_waits_for_both_openings(self):
+        w = attacks.World()
+        (a, _, _), (b, _, _) = w.submit(), w.submit()
+        opened = lambda x: roles.is_open(w.record.view(), w.auth.public().vk, x.digest())
+        stranger = AuthorityKey.generate(POLICY)
+        for x, key in ((a, w.auth), (b, stranger)):
+            res = A.reveal(x, w.auth)
+            w.post(st.stmt_open(key, x.digest(), res.fields, res.r))
+        self.assertEqual((opened(a), opened(b)), (True, False))
 
     def test_statement_under_wrong_key_ignored(self):
         w = attacks.World()

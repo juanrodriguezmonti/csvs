@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "csvs-seal"
-version = "6.0.0"
+version = "7.0.0"
 description = "Reference implementation of Cryptographically Self-Verifying Systems (CSVS-v6)"
 readme = "README.md"
 license = "MIT"

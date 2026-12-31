@@ -63,7 +63,7 @@ def main() -> int:
     say(f"decapsulating with a key of its own: {res.error} -- nothing to read")
 
     say("\n== the program picks it up from the record and opens it privately")
-    have, complaints = roles.authority_watch(rec.view(), auth, inf.vk, ctx, "acme", client.get_artifact)
+    have, complaints = roles.authority_watch(rec.view(), auth, inf.vk, ctx, client.get_artifact)
     res = reveal(Artifact.decode(have[h][0]), auth)
     for n, v in res.fields[:3]:
         say(f"   {n.decode()}: {v.decode()}")
@@ -83,7 +83,7 @@ def main() -> int:
     say("\n== a second report: the platform refuses it, then the program sits on it")
     art2, _, _ = seal(REPORT, researcher, pub, chain, tau_pub=clock() + 90 * DAY)
     roles.file_directly(rec, art2.encode(), researcher.vk)
-    have, _ = roles.authority_watch(rec.view(), auth, inf.vk, ctx, "acme", client.get_artifact)
+    have, _ = roles.authority_watch(rec.view(), auth, inf.vk, ctx, client.get_artifact)
     say(f"filed directly in the record; the program has it anyway: {art2.digest() in have}")
     clock.advance(91 * DAY)
     rec.refresh()

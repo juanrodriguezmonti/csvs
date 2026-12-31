@@ -2,10 +2,10 @@
 extensions, receipts and checkpoints (paper Sections 5.5 and 6.4)."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import commit as cm
-from .encoding import be64, dec, enc, int_be, pack_file, unpack_file, DecodeError
+from .encoding import be64, dec, enc, int_be, pack_file, u64, unpack_file, DecodeError
 from .keys import AuthorityKey, SigningKey, sign, verify
 
 KINDS = ("OPEN", "OPEN-PARTIAL", "REJECT", "DUPLICATE", "RELEASE", "MISSING")
@@ -45,7 +45,9 @@ class Statement:
 
     @property
     def error(self) -> str:
-        return self.body[0].decode()
+        """The error type of a REJECT. The authority signed it whatever it says, so a malformed one
+        is an unknown type for the judge to blame, not an exception."""
+        return self.body[0].decode(errors="replace") if len(self.body) == 1 else "MALFORMED"
 
 
 def make_statement(auth: AuthorityKey, kind: str, h_art: bytes, *body: bytes) -> Statement:
@@ -68,6 +70,9 @@ def stmt_reject(auth: AuthorityKey, h_art: bytes, error: str) -> Statement:
 
 
 def stmt_duplicate(auth: AuthorityKey, h_art: bytes, h_prior: bytes) -> Statement:
+    """Says something about the content of two artifacts, so it is published only once both are
+    open. Earlier, a platform that submits a guess under its own key would learn from the answer
+    what a sealed report is about."""
     return make_statement(auth, "DUPLICATE", h_art, h_prior)
 
 
@@ -157,7 +162,7 @@ class Checkpoint:
         tag, size, root = dec(msg, 3)
         if tag != b"CHECKPOINT":
             raise DecodeError("not a checkpoint")
-        return cls(int_be(size), root, sig)
+        return cls(u64(size), root, sig)
 
     def verify(self, vk_inf: bytes) -> bool:
         return verify(vk_inf, self.sig, self.message(), "checkpoint")
@@ -170,7 +175,9 @@ def make_checkpoint(inf: SigningKey, size: int, root: bytes) -> Checkpoint:
 
 @dataclass(frozen=True)
 class Receipt:
-    program: str
+    program: str                        # a label for the platform's log; nobody decides by it
+    fp_auth: bytes
+    ctx: bytes
     h_art: bytes
     index: int
     size: int
@@ -178,8 +185,8 @@ class Receipt:
     sig: bytes
 
     def message(self) -> bytes:
-        return enc(b"RECEIPT", self.program.encode(), self.h_art, be64(self.index),
-                   be64(self.size), self.root)
+        return enc(b"RECEIPT", self.program.encode(), self.fp_auth, self.ctx, self.h_art,
+                   be64(self.index), be64(self.size), self.root)
 
     def encode(self) -> bytes:
         return pack_file("receipt", self.message(), self.sig)
@@ -187,19 +194,26 @@ class Receipt:
     @classmethod
     def decode(cls, data: bytes) -> "Receipt":
         _, (msg, sig) = unpack_file(data, "receipt")
-        tag, program, h, idx, size, root = dec(msg, 6)
+        tag, program, fp, ctx, h, idx, size, root = dec(msg, 8)
         if tag != b"RECEIPT":
             raise DecodeError("not a receipt")
-        return cls(program.decode(), h, int_be(idx), int_be(size), root, sig)
+        return cls(program.decode(), fp, ctx, h, u64(idx), u64(size), root, sig)
 
     def verify(self, vk_inf: bytes) -> bool:
         return verify(vk_inf, self.sig, self.message(), "receipt")
 
+    def files(self, h_art: bytes, fp_auth: bytes, ctx: bytes, vk_inf: bytes) -> bool:
+        """Does this receipt file h_art with this authority? The submitter, the authority and the
+        judge all ask exactly this. If the judge counted a receipt that the authority could not
+        recognise as its own, a platform could get an honest authority blamed for silence."""
+        return (self.h_art == h_art and self.fp_auth == fp_auth and self.ctx == ctx
+                and self.verify(vk_inf))
 
-def make_receipt(inf: SigningKey, program: str, h_art: bytes, index: int, size: int,
-                 root: bytes) -> Receipt:
-    msg = enc(b"RECEIPT", program.encode(), h_art, be64(index), be64(size), root)
-    return Receipt(program, h_art, index, size, root, sign(inf.sk, msg, "receipt"))
+
+def make_receipt(inf: SigningKey, program: str, fp_auth: bytes, ctx: bytes, h_art: bytes,
+                 index: int, size: int, root: bytes) -> Receipt:
+    rc = Receipt(program, fp_auth, ctx, h_art, index, size, root, b"")
+    return replace(rc, sig=sign(inf.sk, rc.message(), "receipt"))
 
 
 def make_served_manifest(inf: SigningKey, program: str, manifest: bytes) -> bytes:

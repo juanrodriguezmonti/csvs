@@ -44,14 +44,19 @@ Paper: [10.5281/zenodo.25844168](https://doi.org/10.5281/zenodo.25844168). Its A
 - Corrected: signature share of generation time, cause of the 44x expansion, the abbreviated
   known-answer vector.
 
-## Version 3 (CSVS-v3)
+## October 2026 draft (CSVS-v3)
 
-Paper: [10.5281/zenodo.18876955](https://doi.org/10.5281/zenodo.18876955).
+Not published on Zenodo. Version 5 lists its changes against this draft.
 
 - The signature covers the ciphertext body, closing a deniable corruption channel present since v1.
 - Key confirmation; HPKE instead of a hand-rolled KEM-DEM; multi-challenge game with a reveal
   oracle; commitment hiding from a PRF; canonical encoding; field-level commitments.
 
-## Versions 2 and 1
+## Earlier versions on Zenodo
 
-Superseded. The reference code of version 2 is `legacy/csvs_v2.py`.
+Superseded.
+
+- Version 3, March 2026: [10.5281/zenodo.18876955](https://doi.org/10.5281/zenodo.18876955)
+- Version 2, January 2026: [10.5281/zenodo.18371761](https://doi.org/10.5281/zenodo.18371761).
+  Its reference code is `legacy/csvs_v2.py`.
+- Version 1, January 2026: [10.5281/zenodo.18331269](https://doi.org/10.5281/zenodo.18331269)

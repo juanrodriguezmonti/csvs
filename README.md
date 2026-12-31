@@ -3,7 +3,7 @@
 Reference implementation of the protocol in
 
 > **Cryptographically Self-Verifying Systems: Backend-Blind Verifiability in Adversarial Environments**
-> Juan Rodríguez Monti, version 6 (December 2026), [doi:10.5281/zenodo.25845994](https://doi.org/10.5281/zenodo.25845994). Source and PDF in [`paper/`](paper/).
+> Juan Rodríguez Monti, version 7 (December 2026), [doi:10.5281/zenodo.18331268](https://doi.org/10.5281/zenodo.18331268) (all versions). Source and PDF in [`paper/`](paper/).
 
 A submitter seals a report to a disclosure authority. A blind platform stores it, checks its
 structure, logs it, and signs a receipt, but it can never read it. At the publication
@@ -64,10 +64,11 @@ csvs-seal seal --key me.key --manifest acme.manifest --pin acme.pin \
   --field weakness=CWE-639 --field details="..." \
   -o report.csvs --bundle report.bundle
 csvs-seal submit --artifact report.csvs --key me.key --program acme \
-  --url <platform URL> --timestamp --tsa <TSA URL> $R -o report.receipt
+  --platform-pub platform.key.pub --url <platform URL> \
+  --timestamp --tsa <TSA URL> $R -o report.receipt
 
 # program: collect filings, report missing ones, open privately, publish by the deadline
-csvs-seal watch --key acme.key --url <platform URL> --program acme \
+csvs-seal watch --key acme.key --url <platform URL> \
   --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
 csvs-seal open --key acme.key --artifact inbox/<H_art>.csvs \
   --sub-pub inbox/<H_art>.pub -o report.open
@@ -85,7 +86,10 @@ only as trustworthy as the independence of the organizations that run its witnes
 
 * The publication deadline is the latest of the date the researcher signed, the filing date plus
   the program's minimum embargo, and any extension both sides signed (`extend-sign`, `extend`).
-* If the platform refuses the report, `submit` files the artifact itself in the record.
+* If the platform refuses the report, or returns a receipt that is not signed by its pinned key or
+  names another artifact, authority or context, `submit` files the artifact itself in the record.
+* `csvs-seal duplicate` refuses until both reports are open in the record. An earlier statement
+  would let a platform confirm a guess about a sealed report.
 * If the program claims a report "did not decrypt" when it did, run `csvs-seal dispute` at once
   and `csvs-seal refute --disclose` **at the deadline**. Releasing the coins discloses the report;
   without `--disclose` the command writes a file for an arbiter instead.
@@ -122,6 +126,7 @@ implement this protocol.
 ## Changes
 
 See [`CHANGELOG.md`](CHANGELOG.md). Artifacts of CSVS-v5 and CSVS-v6 do not interoperate.
+Receipts of release 6 and release 7 do not either; artifacts of those two releases do.
 
 ## License
 

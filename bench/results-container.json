@@ -1,0 +1,286 @@
+{
+  "env": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cores": 2,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "cryptography": "51.0.1",
+    "openssl": "OpenSSL 4.1.1 1 Dec 2026"
+  },
+  "runs": 500,
+  "primitives": {
+    "ML-KEM-768 Encaps (native)": {
+      "median_us": 20.256,
+      "p95_us": 26.246,
+      "runs": 500
+    },
+    "ML-KEM-768 Encaps (deterministic, Python)": {
+      "median_us": 4368.1835,
+      "p95_us": 4523.164,
+      "runs": 100
+    },
+    "ML-KEM-768 Decaps": {
+      "median_us": 31.093,
+      "p95_us": 36.96,
+      "runs": 500
+    },
+    "ML-DSA-65 Sign": {
+      "median_us": 168.8775,
+      "p95_us": 512.097,
+      "runs": 500
+    },
+    "ML-DSA-65 Verify": {
+      "median_us": 43.138,
+      "p95_us": 55.293,
+      "runs": 500
+    },
+    "HPKE key schedule": {
+      "median_us": 10.2065,
+      "p95_us": 11.835,
+      "runs": 500
+    },
+    "SHA3-256 1 MiB": {
+      "median_us": 2204.5935,
+      "p95_us": 2287.264,
+      "runs": 50
+    }
+  },
+  "stages_10KiB": {
+    "commitment": {
+      "median_us": 39.388999999999996,
+      "p95_us": 58.631,
+      "runs": 500
+    },
+    "KEM encapsulation (native)": {
+      "median_us": 20.450499999999998,
+      "p95_us": 29.12,
+      "runs": 500
+    },
+    "KEM encapsulation (deterministic)": {
+      "median_us": 4522.0285,
+      "p95_us": 4788.476,
+      "runs": 100
+    },
+    "key schedule + confirmation": {
+      "median_us": 18.8245,
+      "p95_us": 23.809,
+      "runs": 500
+    },
+    "padding + AEAD seal": {
+      "median_us": 8.8825,
+      "p95_us": 9.942,
+      "runs": 500
+    },
+    "H_art": {
+      "median_us": 35.042500000000004,
+      "p95_us": 46.009,
+      "runs": 500
+    },
+    "ML-DSA signing": {
+      "median_us": 218.5485,
+      "p95_us": 531.388,
+      "runs": 500
+    }
+  },
+  "pipeline": {
+    "200 B": {
+      "seal_fips": {
+        "median_us": 493.72,
+        "p95_us": 844.285,
+        "runs": 500
+      },
+      "seal_coins": {
+        "median_us": 4945.179,
+        "p95_us": 5408.79,
+        "runs": 100
+      },
+      "ingest": {
+        "median_us": 174.6285,
+        "p95_us": 202.121,
+        "runs": 500
+      },
+      "reveal": {
+        "median_us": 168.293,
+        "p95_us": 195.291,
+        "runs": 500
+      },
+      "verify": {
+        "median_us": 185.022,
+        "p95_us": 341.332,
+        "runs": 500
+      },
+      "artifact_bytes": 8820,
+      "C_bytes": 4112,
+      "transcript_bytes": 275
+    },
+    "1 KiB": {
+      "seal_fips": {
+        "median_us": 423.488,
+        "p95_us": 676.856,
+        "runs": 500
+      },
+      "seal_coins": {
+        "median_us": 4126.7119999999995,
+        "p95_us": 4564.946,
+        "runs": 100
+      },
+      "ingest": {
+        "median_us": 145.92450000000002,
+        "p95_us": 176.607,
+        "runs": 500
+      },
+      "reveal": {
+        "median_us": 181.74599999999998,
+        "p95_us": 215.167,
+        "runs": 500
+      },
+      "verify": {
+        "median_us": 190.699,
+        "p95_us": 218.389,
+        "runs": 500
+      },
+      "artifact_bytes": 8820,
+      "C_bytes": 4112,
+      "transcript_bytes": 275
+    },
+    "5 KiB": {
+      "seal_fips": {
+        "median_us": 461.1005,
+        "p95_us": 759.64,
+        "runs": 500
+      },
+      "seal_coins": {
+        "median_us": 4171.9884999999995,
+        "p95_us": 4686.737,
+        "runs": 100
+      },
+      "ingest": {
+        "median_us": 152.939,
+        "p95_us": 177.371,
+        "runs": 500
+      },
+      "reveal": {
+        "median_us": 165.425,
+        "p95_us": 210.553,
+        "runs": 500
+      },
+      "verify": {
+        "median_us": 177.207,
+        "p95_us": 205.297,
+        "runs": 500
+      },
+      "artifact_bytes": 12916,
+      "C_bytes": 8208,
+      "transcript_bytes": 275
+    },
+    "10 KiB": {
+      "seal_fips": {
+        "median_us": 466.35249999999996,
+        "p95_us": 768.267,
+        "runs": 500
+      },
+      "seal_coins": {
+        "median_us": 4313.9845000000005,
+        "p95_us": 6705.699,
+        "runs": 100
+      },
+      "ingest": {
+        "median_us": 160.9105,
+        "p95_us": 185.438,
+        "runs": 500
+      },
+      "reveal": {
+        "median_us": 167.9555,
+        "p95_us": 192.827,
+        "runs": 500
+      },
+      "verify": {
+        "median_us": 200.82150000000001,
+        "p95_us": 223.463,
+        "runs": 500
+      },
+      "artifact_bytes": 17012,
+      "C_bytes": 12304,
+      "transcript_bytes": 275
+    },
+    "100 KiB": {
+      "seal_fips": {
+        "median_us": 1088.0985,
+        "p95_us": 1489.443,
+        "runs": 500
+      },
+      "seal_coins": {
+        "median_us": 5736.177,
+        "p95_us": 7965.506,
+        "runs": 100
+      },
+      "ingest": {
+        "median_us": 430.174,
+        "p95_us": 505.969,
+        "runs": 500
+      },
+      "reveal": {
+        "median_us": 478.802,
+        "p95_us": 615.521,
+        "runs": 500
+      },
+      "verify": {
+        "median_us": 686.1115,
+        "p95_us": 831.658,
+        "runs": 500
+      },
+      "artifact_bytes": 119412,
+      "C_bytes": 114704,
+      "transcript_bytes": 275
+    },
+    "1 MiB": {
+      "seal_fips": {
+        "median_us": 8447.788499999999,
+        "p95_us": 10926.252,
+        "runs": 50
+      },
+      "seal_coins": {
+        "median_us": 12623.914,
+        "p95_us": 15716.329,
+        "runs": 20
+      },
+      "ingest": {
+        "median_us": 2520.969,
+        "p95_us": 3275.676,
+        "runs": 50
+      },
+      "reveal": {
+        "median_us": 3024.4674999999997,
+        "p95_us": 3410.176,
+        "runs": 50
+      },
+      "verify": {
+        "median_us": 5365.5895,
+        "p95_us": 7507.302,
+        "runs": 50
+      },
+      "artifact_bytes": 1069684,
+      "C_bytes": 1064976,
+      "transcript_bytes": 275
+    }
+  },
+  "record": {
+    "cosign a head": {
+      "median_us": 173.913,
+      "p95_us": 505.39,
+      "runs": 500
+    },
+    "check a head (4 cosignatures)": {
+      "median_us": 223.33,
+      "p95_us": 246.245,
+      "runs": 500
+    },
+    "judge an opened artifact": {
+      "median_us": 364.9275,
+      "p95_us": 448.1,
+      "runs": 500
+    },
+    "head_bytes": 21216,
+    "receipt_entry_bytes": 3531
+  }
+}

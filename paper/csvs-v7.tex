@@ -76,9 +76,10 @@
 Backend-Blind Verifiability in Adversarial Environments}
 \author{Juan Rodr\'iguez Monti\\
 \small Independent Security Researcher, Jun\'in, Buenos Aires, Argentina\\
-\small\texttt{juan@deauty.tech}}
+\small\texttt{juanrodriguezmonti@proton.me}}
 \date{December 2026\\[2pt]
-\small Version 7. Supersedes all earlier versions; Appendix~C lists the changes from Version~6.}
+\small Version 7.1. The text is that of Version~7 (\href{https://doi.org/10.5281/zenodo.25849380}{doi:10.5281/zenodo.25849380}),\\
+\small with a new contact address and a statement on the use of AI.}
 
 \setlength{\belowcaptionskip}{6pt}
 \usepackage{needspace}
@@ -969,6 +970,10 @@ For a reader deciding whether to deploy, the limits stated across this paper are
 CSVS shows that high-stakes processes can rely on cryptographic evidence instead of institutional trust in operational infrastructure, depending only on a disclosure authority trusted for confidentiality, on authentic distribution of that authority's public key, and, for accountability, on a quorum of witnesses. The organizing property, Backend Blindness, is a system-level indistinguishability guarantee against an infrastructure that registers its own keys and sees everything the authority publishes before disclosure: it learns nothing about payload content beyond a quantized size class. The guarantee is enforced by public-key encryption with key confirmation and blinded commitments, and proved from standard assumptions without a random oracle. Attribution is treated as accountability: a public judge that is fair and complete, that reads its dates from a witnessed record instead of taking anyone's word for them, that names an authority which stays silent, and that never asks an honest submitter to publish an embargoed report to clear its name.
 
 Future work includes: threshold and timelock authorities as first-class configurations with attributable per-share openings, which sealed procurement requires; a zero-knowledge refutation of a false $\KC$ rejection, which would allow a public verdict before the publication event; a judge over the union of several records, and interoperation with deployed witness networks; richer temporal guarantees via VDF or beacon integration for absolute bounds without a TSA; formal treatment of metadata leakage under a network adversary; a machine-checked proof of the judge's accountability, for instance in Tamarin following K\"unnemann et al.~\cite{keb19}; and larger deployments with real user studies, beginning with the bug-bounty priority workflow of Section~\ref{sec:cvd}.
+
+\section*{Use of AI Tools}
+
+Version~7 was prepared with the assistance of Claude (Anthropic, model Claude Opus~5.6). The assistant reviewed Version~6 and its code, found the five errors that Appendix~C lists under ``From Version~6'', wrote the changes and tests that correct them in \texttt{csvs-seal} 7.0.0, and drafted the text in which Version~7 differs from Version~6. In earlier versions the author used AI tools only for review and corrections. The author takes responsibility for all content.
 
 \appendix
 \section{Security Proofs}\label{app:proofs}

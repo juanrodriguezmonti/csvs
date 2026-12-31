@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "csvs-seal"
+version = "6.0.0"
+description = "Reference implementation of Cryptographically Self-Verifying Systems (CSVS-v6)"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Juan Rodríguez Monti", email = "juan@deauty.tech" }]
+requires-python = ">=3.11"
+dependencies = ["cryptography>=50"]
+
+[project.optional-dependencies]
+crosscheck = ["kyber-py", "dilithium-py"]
+
+[project.scripts]
+csvs-seal = "csvs_seal.cli:main"
+
+[tool.setuptools]
+packages = ["csvs_seal"]

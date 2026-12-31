@@ -3,7 +3,7 @@
 Reference implementation of the protocol in
 
 > **Cryptographically Self-Verifying Systems: Backend-Blind Verifiability in Adversarial Environments**
-> Juan Rodríguez Monti, version 7 (December 2026), [doi:10.5281/zenodo.18331268](https://doi.org/10.5281/zenodo.18331268) (all versions). Source and PDF in [`paper/`](paper/).
+> Juan Rodríguez Monti, version 7 (December 2026), [doi:10.5281/zenodo.25849380](https://doi.org/10.5281/zenodo.25849380). Source and PDF in [`paper/`](paper/).
 
 A submitter seals a report to a disclosure authority. A blind platform stores it, checks its
 structure, logs it, and signs a receipt, but it can never read it. At the publication

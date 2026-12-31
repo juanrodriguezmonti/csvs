@@ -4,6 +4,8 @@ The paper and the code share version numbers from version 5 on.
 
 ## 7.0.0 (CSVS-v6, December 2026)
 
+Paper: [10.5281/zenodo.25849380](https://doi.org/10.5281/zenodo.25849380).
+
 The protocol string stays `CSVS-v6`: artifacts, fingerprints and the known-answer vector do not
 change. Receipts gain two fields, so receipts of 6.0.0 are not read. Details are in Appendix C of
 the paper.

@@ -1,0 +1,1215 @@
+\documentclass[11pt,a4paper]{article}
+\input{glyphtounicode}\pdfgentounicode=1
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{fancyvrb}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\setlist{itemsep=2pt,topsep=4pt}
+\emergencystretch=2em
+
+% ---------- notation ----------
+\newcommand{\sk}[1]{\mathit{sk}_{\mathrm{#1}}}
+\newcommand{\pk}[1]{\mathit{pk}_{\mathrm{#1}}}
+\newcommand{\skauth}{\sk{auth}}
+\newcommand{\pkauth}{\pk{auth}}
+\newcommand{\sksub}{\sk{sub}}
+\newcommand{\pksub}{\pk{sub}}
+\newcommand{\skinf}{\sk{inf}}
+\newcommand{\pkinf}{\pk{inf}}
+\newcommand{\vksub}{\mathit{vk}_{\mathrm{sub}}}
+\newcommand{\Hx}[1]{H_{\mathrm{#1}}}
+\newcommand{\Hart}{\Hx{art}}
+\newcommand{\Htr}{\Hx{tr}}
+\newcommand{\Hct}{\Hx{ct}}
+\newcommand{\Hcore}{\Hx{core}}
+\newcommand{\Hcommit}{\Hx{commit}}
+\newcommand{\Hchain}[1]{H_{\mathrm{chain},#1}}
+\newcommand{\fp}{\mathsf{fp}}
+\newcommand{\fpstar}{\mathsf{fp}^{\star}}
+\newcommand{\kc}{\mathit{kc}}
+\newcommand{\shs}{\mathit{ss}}
+\newcommand{\lab}[1]{\textsf{#1}}
+\newcommand{\Adv}{\mathsf{Adv}}
+\newcommand{\alg}[1]{\mathsf{#1}}
+\newcommand{\Psub}{\mathsf{sub}}
+\newcommand{\Pinf}{\mathsf{inf}}
+\newcommand{\Pauth}{\mathsf{auth}}
+\newcommand{\KC}{\textsf{KEY\_CONFIRM}}
+\newcommand{\AEADe}{\textsf{AEAD}}
+\newcommand{\PADe}{\textsf{PAD}}
+\newcommand{\COMMITe}{\textsf{COMMIT}}
+\newcommand{\OPEN}{\textsf{OPEN}}
+\newcommand{\REJECT}{\textsf{REJECT}}
+\newcommand{\DUPLICATE}{\textsf{DUPLICATE}}
+\newcommand{\DISPUTE}{\textsf{DISPUTE}}
+\newcommand{\RELEASE}{\textsf{RELEASE}}
+\newcommand{\taupub}{\tau_{\mathrm{pub}}}
+\newcommand{\enc}{\mathsf{enc}}
+\newcommand{\BE}[1]{\mathsf{BE}#1}
+\newcommand{\ver}{\texttt{CSVS-v6}}
+\newcommand{\MISSING}{\textsf{MISSING}}
+\newcommand{\EXTEND}{\textsf{EXTEND}}
+\newcommand{\REFUTE}{\textsf{REFUTE}}
+\newcommand{\taustar}{\tau^{\star}}
+\newcommand{\tfile}{t_{\mathrm{file}}}
+\newcommand{\Wmin}{W_{\min}}
+\newcommand{\Wsrv}{W_{\mathrm{srv}}}
+\newcommand{\Wfile}{W_{\mathrm{file}}}
+\newcommand{\pol}{\pi}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
+
+\title{Cryptographically Self-Verifying Systems:\\
+Backend-Blind Verifiability in Adversarial Environments}
+\author{Juan Rodr\'iguez Monti\\
+\small Independent Security Researcher, Jun\'in, Buenos Aires, Argentina\\
+\small\texttt{juan@deauty.tech}}
+\date{December 2026\\[2pt]
+\small Version 6. Supersedes all earlier versions; Appendix~C lists the changes from Version~5.}
+
+\setlength{\belowcaptionskip}{6pt}
+\usepackage{needspace}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+High-stakes digital processes---coordinated vulnerability disclosure, regulatory filings, sealed bids, research pre-registration---need confidentiality until a defined event, together with integrity, authenticity, and non-repudiation. Deployed systems usually obtain these by trusting infrastructure, privileged operators, or internal logs, and the party holding the evidence is often a party to the dispute it would settle.
+
+We present Cryptographically Self-Verifying Systems (CSVS), a system-level design pattern that treats operational infrastructure as untrusted. Any third party can verify correctness after the fact from publicly observable artifacts, even against a fully malicious infrastructure; one disclosure authority remains trusted, for confidentiality only. The organizing property is \emph{Backend Blindness}: the infrastructure learns nothing about protected payloads beyond a quantized size class. We define it by a multi-challenge indistinguishability game in which the adversary also submits artifacts under keys of its choice and sees everything the authority publishes, partial openings included, and we instantiate it with HPKE over ML-KEM-768, ML-DSA-65 signatures, blinded field-level commitments, key confirmation, and mandatory quantized padding.
+
+We prove Backend Blindness, integrity, and authenticity from standard assumptions on ML-KEM, ML-DSA, AES-GCM, HMAC, and SHA-3, without random oracles. Beyond detection, we treat attribution as \emph{accountability}: a public judge procedure never blames an honest party (fairness) and, whenever a filed submission is not opened by its publication deadline, names who deviated (completeness). The deadline is not left to either side: the requested date is under the submitter's signature, the minimum embargo is under the authority's pinned fingerprint, and both run from an entry in a public record whose heads are cosigned by independent witnesses. A platform that refuses a report cannot suppress it, an authority that stays silent is named individually, and a single kind of dispute remains that public evidence resolves only to a pair of parties.
+
+We give exact artifact sizes, measured post-quantum performance, a known-answer vector, and an open-source reference implementation, \texttt{csvs-seal}, with a coordinated-disclosure case study, an adversarial harness, and an exhaustive check of the judge over 728 combinations of honest and deviating behaviors. We state the limits plainly: CSVS cannot prevent substitution of the authority's public key, cannot detect a key holder who reads, relies on a quorum of witnesses for its public record, and in coordinated disclosure protects reports from the platform, not from the vendor's own triage.
+\end{abstract}
+
+\section{Introduction}
+
+Digital infrastructure increasingly arbitrates correctness in processes that demand trust, fairness, and accountability. In vulnerability disclosure, incident reporting, regulatory compliance, and sealed procurement, participants rely on systems to preserve confidentiality until disclosure while guaranteeing integrity and non-repudiation afterward.
+
+Most deployed systems achieve these properties by trusting backend services, operators, or internal logs. This assumption has repeatedly proven fragile: the global average cost of a data breach in 2025 reached USD~4.44 million, with malicious-insider incidents among the most damaging categories~\cite{ibm2025}. The failure is not hypothetical in the domain this paper uses as its running example. In 2022 a bug-bounty platform disclosed that an employee with triage access had, over roughly eleven weeks, read vulnerability reports submitted by researchers and re-disclosed several to the affected customers through off-platform channels in order to claim bounties~\cite{h1incident}. The platform detected the abuse only because a customer reported a suspicious contact; the evidence that would settle who reported what, and when, lived in the logs of the party whose own employee was the problem.
+
+That case exhibits two distinct failure modes. The first is the breach or rogue insider who reads confidential submissions. The second is subtler and arguably more common: the operator need not be dishonest or compromised, only \emph{interested}. A disclosure platform has an incentive not to have it known that a report sat unaddressed for eight months; a procurement operator has an incentive regarding which sealed bid is opened first. In each case the party that holds the evidence is also a party to the dispute the evidence would settle. We return to the 2022 incident in Section~\ref{sec:cvd}, where we are precise about which part of it CSVS addresses: the employee's role required reading reports, so hiding reports from the platform helps against that insider only if triage moves out of the platform's trust domain.
+
+This paper asks whether high-stakes systems can be designed without trusting their operational infrastructure at all. We answer affirmatively by presenting \emph{Cryptographically Self-Verifying Systems} (CSVS): systems whose correctness is verifiable solely through cryptographic evidence emitted by the system itself together with publicly observable data. Institutional trust in the infrastructure is replaced by evidence that any third party can recompute and validate after the fact.
+
+\paragraph{The trust that remains.} CSVS does not eliminate trust; it relocates and shrinks it. Three assumptions survive, and we state them here rather than deferring them.
+\begin{enumerate}
+\item \emph{A disclosure authority, trusted for confidentiality only.} Some party holds the decapsulation key and opens artifacts. CSVS trusts this party not to disclose what it reads before the agreed publication event and not to collude with the infrastructure. When the authority may read is part of the deployment: in coordinated disclosure it reads on arrival, in a tender only at the opening ceremony (Section~\ref{sec:opening}). CSVS does not trust the authority for integrity: a malicious authority cannot forge, alter, or backdate a submission, and a false rejection is attributed to it---or, if the submitter kept no refutation material, to the pair ``submitter or authority'' (Section~\ref{sec:security}).
+\item \emph{Authentic distribution of the authority's public key.} If the infrastructure substitutes $\pkauth$ with a key it controls, it decrypts every artifact and Backend Blindness fails completely. This is not a residual concern: it is the single strongest attack against a CSVS deployment, it requires no cryptanalysis, and the protocol cannot prevent it internally---it can only record it (Section~\ref{sec:keydist}, Proposition~\ref{prop:keysub}). A reader who takes away one operational requirement should take away this one.
+\item \emph{A public record with honest witnesses.} Deadlines and silence can only be judged against a common record. CSVS uses an append-only log whose operator is untrusted but whose heads are cosigned by a quorum of independent witnesses, few enough of which are corrupt, and which accepts entries from every party (Section~\ref{sec:record}). Confidentiality does not depend on it; accountability does.
+\end{enumerate}
+
+\needspace{6\baselineskip}
+\paragraph{Contributions.}
+\begin{enumerate}
+\item We define the CSVS pattern and formalize Backend Blindness as a multi-challenge indistinguishability game against an infrastructure adversary that registers its own submitter keys and receives every statement the authority would publish, including partial openings and the secrets released to adjudicate rejections (Sections~\ref{sec:model} and~\ref{sec:security}). This is an application-level composition of semantic security with commitment hiding, not a new primitive; the contribution is the adversary model, the composition, and the system-level guarantee.
+\item We construct a concrete protocol (Section~\ref{sec:protocol}) from ML-KEM-768, HPKE, ML-DSA-65, AES-256-GCM, HKDF, and SHA3-256, with blinded field-level commitments, a canonical encoding, per-purpose domain separation, key confirmation, and mandatory quantized padding. A full specification and a known-answer vector accompany it; the vector is also recomputed by a separately written script that uses different ML-KEM and ML-DSA code.
+\item We formalize attribution as accountability in the sense of K\"usters, Truderung, and Vogt~\cite{ktv10}: the submitter's signature covers the entire artifact, key confirmation pins every decryption failure to the transcript, and a public judge is fair (it never blames an honest party, up to a negligible term) and complete (every failure to open on time yields a verdict). The judge has no clock and accepts no ``is it time yet'' input: dates come from the public record and deadlines from the artifact and the pinned policy. In the one situation where public evidence cannot separate two parties it returns a joint verdict instead of guessing. Disputes whose evidence would disclose a payload are deferred to the publication event.
+\item We evaluate measured post-quantum performance and give exact artifact sizes under FIPS~203/204 parameters (Section~\ref{sec:eval}), and we ship an open-source reference implementation, \texttt{csvs-seal} (Section~\ref{sec:impl}), that realizes the coordinated-disclosure case study and runs the attack simulation live.
+\end{enumerate}
+
+\paragraph{Reference implementation.} \texttt{csvs-seal} implements the protocol of this paper, the blind platform and its HTTP interface, the public record and its witnesses, an independent monitor, the judge, RFC~3161 time stamping with a local time-stamp authority, and the attacks of Section~\ref{sec:attacks}. It is available under the MIT license at \url{https://github.com/juanrodriguezmonti/csvs}, and every figure in Section~\ref{sec:eval} is produced by it.
+
+\section{Related Work}\label{sec:related}
+
+CSVS builds on cryptographic commitments, transparency logs, timed disclosure, joint signature and encryption, accountability, and systems that already store submissions encrypted to a recipient. We group prior work and state, for each strand, what CSVS adds.
+
+\paragraph{Hash-based timestamping and transparency logs.} Haber and Stornetta~\cite{haber} introduced hash-chain commitments for temporal ordering. OpenTimestamps~\cite{ots} operationalizes this with aggregated Bitcoin anchoring at no marginal cost. Certificate Transparency~\cite{rfc6962,ctqueue} uses append-only Merkle logs under a semi-trusted operator with gossip-based auditing; witness cosigning~\cite{cosi}, deployed for example in Sigsum~\cite{sigsum}, replaces gossip with independent witnesses that countersign each log head, so a split view requires the witnesses' collusion; the C2SP cosignature format~\cite{c2spcosig} adds the witness's clock reading, which is the property our public record uses to date entries. The IETF's SCITT architecture~\cite{scitt} generalizes the idea to signed statements: a transparency service checks a registration policy, records the statement, and returns a receipt. CSVS shares that shape---a signed artifact, a log, a receipt---and its public record could be a SCITT service; what SCITT leaves out of scope is what this paper is about, namely hiding the content from the service itself and deciding who is at fault when a sealed statement is never opened. Sigstore's Rekor~\cite{rekor} is a deployed, publicly writable transparency log for software supply-chain attestation; it can serve as an inclusion substrate, but we note in Section~\ref{sec:anchoring} that Rekor v2 entries carry no integrated time and therefore require a separate timestamp authority~\cite{rekorv2}.
+
+\paragraph{Commit--reveal and verifiable elections.} Blum's coin-flipping protocol~\cite{blum} formalized commit--reveal; minimum-disclosure proofs~\cite{bcc} extended it. Informal commit--reveal is already practiced in coordinated disclosure, where researchers publish a hash of a report to establish priority. CSVS differs in three ways: the commitment is blinded, so it resists dictionary attacks on low-entropy reports; the payload is held by the system rather than the researcher, so disclosure does not depend on the researcher's continued cooperation; and the construction defends against an infrastructure that may suppress or reorder. Verifiable voting systems such as Helios~\cite{helios} are, architecturally, the closest prior art: votes are encrypted to trustees, posted to a public bulletin board, and opened with verifiable decryption. CSVS targets a different workload (asymmetric, per-submitter disclosure with attribution rather than anonymous tallying) but inherits the bulletin-board-plus-trustee shape, and we make the lineage explicit rather than presenting the design as \emph{sui generis}.
+
+\paragraph{Timed-release cryptography.} May~\cite{may} proposed timed-release encryption; Rivest, Shamir, and Wagner~\cite{rsw} formalized time-lock puzzles; Boneh and Naor~\cite{bonehnaor} introduced timed commitments with forced open; verifiable delay functions~\cite{vdf,pietrzak,wesolowski} enforce disclosure after a verifiable delay. A practical line removes the single trustee: tlock~\cite{tlock} performs timelock encryption against the drand threshold-BLS beacon, so no single party can open early. These schemes release on a fixed time; CSVS releases on a defined event (which may be a time, but is often a disclosure decision or a filing deadline) and adds per-submitter attribution. Section~\ref{sec:rotation} discusses when a deployment should instead use tlock or a threshold authority; this paper specifies only the single-authority configuration.
+
+\paragraph{Confidential-submission systems.} Whistleblowing platforms such as SecureDrop~\cite{securedrop} and GlobaLeaks~\cite{globaleaks} already store submissions encrypted to the recipient's key, so the server is, in effect, backend-blind for confidentiality. They do not provide post-hoc third-party verifiability or attributable integrity, and---like CSVS---they depend on the submitter obtaining an authentic recipient key, which is exactly the assumption Proposition~\ref{prop:keysub} isolates. Key Transparency, from CONIKS~\cite{coniks} onward, is the standard tool for that assumption and is what Section~\ref{sec:keydist} recommends for distributing $\pkauth$.
+
+\paragraph{Joint signature and encryption.} An artifact is a public-key encryption signed by its sender, the setting of signcryption. An, Dodis, and Rabin~\cite{adr02} showed that naive encrypt-then-sign lets an adversary strip the sender's signature and re-sign the ciphertext under its own key, claiming a message it cannot read, and that the fix is to bind each party's identity into the other operation. CSVS does both: the sender's fingerprint $\fp(\pksub)$ is in the transcript that forms the AEAD's associated data, and the recipient's fingerprint $\fp(\pkauth)$ is in the signed transcript. Re-signing an artifact under another key changes the transcript, which then fails key confirmation (Section~\ref{sec:decrypt}), so the strip-and-re-sign attack yields a rejected artifact, not a stolen one.
+
+\paragraph{Accountability.} K\"usters, Truderung, and Vogt~\cite{ktv10} define accountability by a judge that, from public evidence, outputs verdicts that are \emph{fair} (true) and \emph{complete} (some verdict whenever a goal fails), and allow verdicts that name a set of parties at least one of which misbehaved. We adopt that framework for attribution (Definition~\ref{def:acc}). K\"unnemann, Esiyok, and Backes~\cite{keb19} give automated verification of accountability in Tamarin~\cite{tamarin}; a machine-checked model of our judge is future work.
+
+\paragraph{Fair exchange, auctions, and bug bounties.} Optimistic fair-exchange protocols~\cite{asw97,asw96} achieve fairness with a semi-trusted arbiter. Franklin and Reiter~\cite{franklinreiter} designed a secure sealed-bid auction service, the direct analogue of Section~\ref{sec:procurement}'s procurement discussion. For bug bounties specifically, Breidenbach et al.~\cite{hydra} proposed principled, exploit-resistant bounties (the Hydra framework) using commit--reveal on-chain; CSVS addresses the complementary problem of confidentiality and attribution of the report rather than the economics of the payout.
+
+\paragraph{Primitives and their binding properties.} SHA-3 (Keccak)~\cite{keccak,fips202} provides the collision-resistant hash and, via HMAC, the PRF we use for commitments. ML-KEM~\cite{fips203} and ML-DSA~\cite{fips204} are the NIST post-quantum standards; HPKE~\cite{rfc9180} with an ML-KEM KEM is specified in~\cite{hpkepq}. Two results directly shape our construction. First, analyses of KEM binding properties~\cite{cdm23,schmieg} show that ML-KEM is not maliciously binding to its ciphertext; we therefore bind $\Hct$ into the transcript and do not rely on the shared secret to bind the ciphertext. Second, because HKDF's extract step uses its first argument as the HMAC message rather than the key, treating HKDF as a PRF keyed by the KEM secret needs the dual-PRF property of HMAC~\cite{dualprf}; we avoid the issue by deriving keys through the HPKE key schedule, where the shared secret is the HMAC key (Section~\ref{sec:bb}).
+
+\paragraph{Positioning.} Table~\ref{tab:compare} summarizes the comparison. CSVS differs from prior work in its adversarial model and verification goal: it assumes a fully malicious infrastructure and achieves post-hoc, third-party verifiability without a trusted log operator or trusted hardware, while relying on a disclosure authority trusted only for confidentiality and, for dates and accountability, on a quorum of independent witnesses. The row where CSVS is weakest---it needs a party trusted not to disclose early---is included explicitly rather than omitted.
+
+\begin{table}[t]
+\centering
+\small
+\caption{CSVS versus related mechanisms. \checkmark{} = satisfied, $\times$ = not, $\circ$ = partial. The last row is where CSVS is not best, and is included for that reason.}\label{tab:compare}
+\begin{tabular}{lccccc}
+\toprule
+Property & C--R$^\dagger$ & CT & VDF/TC & tlock & CSVS\\
+\midrule
+Infrastructure fully malicious & $\times$ & $\times$ & $\times$ & $\circ$ & \checkmark\\
+No trusted clock/hardware & \checkmark & $\times$ & $\times$ & $\circ$ & $\circ^\ddagger$\\
+Backend Blindness & $\times$ & $\times$ & $\circ$ & \checkmark & \checkmark\\
+Post-hoc third-party verifiable & $\circ$ & \checkmark & \checkmark & \checkmark & \checkmark\\
+Low computational overhead & \checkmark & \checkmark & $\times$ & \checkmark & \checkmark\\
+Per-submitter attribution & $\circ$ & $\times$ & $\times$ & $\times$ & \checkmark\\
+No party trusted for confidentiality & \checkmark & \checkmark & \checkmark & \checkmark$^\S$ & $\times$\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\parbox{0.92\linewidth}{\footnotesize $^\dagger$The commit--reveal column concerns the systems setting in which a third party stores, orders, and publishes commitments and may suppress or reorder them; a commitment scheme's own hiding and binding hold against a malicious adversary by definition. $^\ddagger$CSVS needs no clock for relative order; absolute time comes from the clocks of the record's witnesses and of the time-stamp authority (Section~\ref{sec:anchoring}). $^\S$tlock distributes the opening across a threshold beacon, so no single party holds it; a CSVS deployment could attain the same with a threshold authority (Section~\ref{sec:rotation}), which this paper does not specify.}
+\end{table}
+
+\section{Definitions and Formal Model}\label{sec:model}
+
+\subsection{CSVS Definition}
+
+A \emph{Cryptographically Self-Verifying System} (CSVS) is a protocol that guarantees confidentiality until disclosure, integrity, authenticity, non-repudiation, accountability, and Backend Blindness through cryptographic verification of publicly observable artifacts, without trusting the operators, logs, or execution environment of its infrastructure. Exactly one party is trusted for confidentiality, the disclosure authority (Section~\ref{sec:trust}); accountability additionally relies on a witnessed public record (Section~\ref{sec:record}).
+
+\subsection{Algorithm Syntax}\label{sec:syntax}
+
+Let $\Pi$ be a CSVS with security parameter $\lambda$. It is defined by the following algorithms.
+\begin{description}[leftmargin=1.5em,style=nextline]
+\item[$\alg{Setup}(1^\lambda)\to(\skauth,\pkauth)$] authority key generation; $\pkauth=(\mathit{ek},\mathit{vk},\pol)$ holds a KEM encapsulation key, a signature verification key for the authority's statements, and the \emph{policy} $\pol$: the deadlines the authority commits to and the public record they are measured on (Section~\ref{sec:deadlines}).
+\item[$\alg{KeyGen}(1^\lambda)\to(\sksub,\pksub)$] submitter key generation. The infrastructure has its own signing key pair $(\skinf,\pkinf)$, used only to sign receipts and log heads.
+\item[$\alg{Submit}(P,\sksub,\pkauth,\mathit{st})\to(A,\mathit{st}')$] artifact generation from a payload $P$ and state $\mathit{st}=(\mathit{ctx},\taupub,i,\Hchain{i-1})$, where $\taupub$ is the publication date the submitter requests. The submitter may retain a witness $w$ (the commitment salt and the encapsulation coins) for later refutation.
+\item[$\alg{Ingest}(A,\pksub,\pkauth)\to\mathsf{accept}$ or $\bot$] a check any party---in particular the blind infrastructure---runs using only public values. On success the infrastructure additionally signs a receipt binding $\Hart$ to a log position. $\alg{Ingest}$ never uses a secret key.
+\item[$\alg{Reveal}(A,\pksub,\skauth)\to(P,r)$ or $(\bot,e)$] authority decryption. On failure it returns a typed error $e$: one of \KC, \AEADe, \PADe, or \COMMITe.
+\item[$\alg{Stmt}(A,\pksub,\skauth)\to s$] the authority's signed public statement about $A$: $\OPEN$ with an opening $(P,r)$, or $\REJECT$ with the error type, together with the \emph{release material} that adjudicating the statement requires (Section~\ref{sec:judge}).
+\item[$\alg{Verify}(A,P,r,\pksub,\fpstar)\to\{0,1\}$] third-party verification against an independently obtained authority fingerprint $\fpstar$. Holding no secret, a verifier checks integrity, authenticity, chain position, and that the artifact is sealed to $\fpstar$; given an opening $(P,r)$ it additionally checks the payload.
+\item[$\alg{J}(E)\to\psi$] the public judge: from a transcript of evidence $E$ it outputs a verdict $\psi$ (Section~\ref{sec:accdef}).
+\end{description}
+
+\subsection{Private Opening and Publication}\label{sec:opening}
+
+Two events must be distinguished, because deployments place them differently. The \emph{private opening} is when the authority decrypts an artifact for its own use. The \emph{publication event} is when the authority publishes the $\OPEN$ statement so that anyone can verify the payload. It is due by the \emph{publication deadline} $\taustar$, which is computed from public data: the date $\taupub$ that the submitter signed, the minimum embargo in the authority's policy, and any extension that both sides signed (Section~\ref{sec:deadlines}). In a sealed-bid tender both happen at the opening ceremony. In coordinated vulnerability disclosure they are far apart: the vendor must read a report on arrival in order to fix it, and the report is published only at the coordinated disclosure date. A submitter may also set $\taupub=\infty$ for artifacts that are never to be published; disputes about those go to an arbiter (Section~\ref{sec:disputes}).
+
+Backend Blindness is a property against the infrastructure and holds until the publication event. The authority's confidentiality trust covers the interval between private opening and publication. Neither an early private opening nor a leak by the authority leaves protocol evidence, so CSVS does not hold anyone accountable for them (Section~\ref{sec:trust}).
+
+\subsection{Backend Blindness}\label{sec:bbdef}
+
+Backend Blindness means that the infrastructure cannot distinguish protected payloads before the publication event, even under full compromise. It is a system-level indistinguishability notion, not a new hardness assumption: unwound, it is the semantic security of a public-key encryption scheme composed with the hiding of a blinded commitment, against an adversary that holds storage, logic, and publication rather than the network.
+
+\begin{remark}[Why a strong game is required]\label{rem:strong}
+The deployed adversary is not a one-shot distinguisher. Over a program's lifetime the infrastructure observes many statements, and it can register as a submitter under keys of its own to have the authority process artifacts it crafts---including artifacts that reuse a victim's KEM ciphertext inside a transcript of its own. That alone is harmless if the authority only answers ``accept'' or ``reject''. It is not harmless once the authority must publish evidence for its rejections. Because the HPKE key schedule does not depend on the transcript, every artifact that carries the victim's KEM ciphertext is encrypted under the victim's AEAD key. An infrastructure that wraps the victim's KEM ciphertext in its own transcript with a garbage ciphertext body obtains $\REJECT(\AEADe)$ together with the secret needed to adjudicate it, and that secret opens the victim's artifact. Key confirmation (Section~\ref{sec:decrypt}) is what stops this: the authority checks the confirmation tag before it releases anything, and the adversary cannot produce a valid tag for a transcript of its own. A game whose oracle refuses adversarial keys, or returns only error types, cannot express this attack, so it cannot show that key confirmation is needed.
+\end{remark}
+
+\begin{definition}[Backend Blindness, BB-IND-CCA]\label{def:bb}
+Let $\Pi$ be a CSVS and $\mathcal{A}$ a PPT adversary. For $b\in\{0,1\}$ the experiment $\mathrm{BB}^{\mathcal{A}}_{\Pi,b}(\lambda)$ is:
+\begin{enumerate}
+\item $(\skauth,\pkauth)\gets\alg{Setup}(1^\lambda)$; $(\sksub,\pksub)\gets\alg{KeyGen}(1^\lambda)$; $Q\gets\emptyset$.
+\item $\mathcal{A}$ receives $\pkauth,\pksub$ and access to three oracles:
+\begin{itemize}
+\item $\mathcal{S}(P_0,P_1,\mathit{st})$, defined when $P_0$ and $P_1$ fall in the same padding size class: returns $A\gets\alg{Submit}(P_b,\sksub,\pkauth,\mathit{st})$ for the adversarially chosen chain state $\mathit{st}$. If $P_0\neq P_1$ it adds the digest $\Hart(A)$ to $Q$.
+\item $\mathcal{R}(A',\mathit{pk}')$ for an artifact $A'$ and \emph{any} submitter public key $\mathit{pk}'$, including keys the adversary generated: if $\Hart(A')\in Q$ it returns $\bot$; otherwise it returns $\alg{Stmt}(A',\mathit{pk}',\skauth)$ together with all release material the authority would ever publish about $A'$ (Section~\ref{sec:judge}).
+\item $\mathcal{P}(j,N)$, defined when the $j$-th recorded challenge had payloads $P_0,P_1$ with the same number of fields that agree, in name and value, on every index in $N$: returns the authority's signed partial opening of the fields $N$ of that challenge (Section~\ref{sec:commit}).
+\end{itemize}
+\item $\mathcal{A}$ outputs a bit, which is the output of the experiment.
+\end{enumerate}
+The advantage is $\Adv^{\mathrm{BB}}_{\Pi}(\mathcal{A})=\bigl|\Pr[\mathrm{BB}^{\mathcal{A}}_{\Pi,1}=1]-\Pr[\mathrm{BB}^{\mathcal{A}}_{\Pi,0}=1]\bigr|$. $\Pi$ satisfies Backend Blindness if this is negligible for all PPT $\mathcal{A}$.
+\end{definition}
+
+Four modeling choices deserve comment. First, the exclusion is by artifact digest, not by artifact bytes. Excluding only identical bytes would let an adversary that produces a second valid signature on a challenge digest submit a ``new'' artifact with the same content; ruling that out would need strong unforgeability of ML-DSA, which the digest rule makes unnecessary. Second, $\mathcal{R}$ returns the release material at once rather than at the deadline, which only strengthens the adversary. Third, the game keeps $\pkauth$ honest and the authority uncorrupted: a malicious authority holds the key, and key substitution defeats any construction (Proposition~\ref{prop:keysub}). Fourth, $\mathcal{P}$ models what coordinated disclosure does in practice: the authority may show the asset and the weakness class while the details stay sealed, and the game requires that this reveal nothing about the fields that stay sealed. The publication date is part of $\mathit{st}$, chosen by the adversary and public. The constraint on size classes reflects that CSVS hides content within a quantized size class (Section~\ref{sec:padding}), not exact length.
+
+\subsection{Correctness}
+
+\begin{definition}[Correctness]
+$\Pi$ is $\delta$-correct if for all honestly generated keys and all payloads $P$, with probability at least $1-\delta$ over the randomness of $\alg{Submit}$, the artifact $(A,\mathit{st}')\gets\alg{Submit}(P,\sksub,\pkauth,\mathit{st})$ satisfies
+\begin{gather*}
+\alg{Ingest}(A,\pksub,\pkauth)=\mathsf{accept},\qquad \alg{Reveal}(A,\pksub,\skauth)=(P,r),\\
+\alg{Verify}(A,P,r,\pksub,\fp(\pkauth))=1.
+\end{gather*}
+\end{definition}
+
+Perfect correctness ($\delta=0$) is not attainable: ML-KEM-768 has a decapsulation failure probability of $2^{-164.8}$~\cite{fips203}, so $\delta\le 2^{-164.8}$ here. The bound is far below any security threshold but must appear, because from public evidence a decapsulation failure is indistinguishable from a false rejection by the authority. It therefore appears in the fairness bound of Theorem~\ref{thm:acc}.
+
+\subsection{Accountability}\label{sec:accdef}
+
+Integrity in CSVS is not only ``tampering is detected'' but ``tampering is attributed''. We formalize attribution as accountability~\cite{ktv10}. The parties are the submitter, the infrastructure, and the authority, written $\Psub,\Pinf,\Pauth$. The judge's evidence has two sources, neither of which another party can assemble selectively. The first is the public record (Section~\ref{sec:record}): filings, the authority's statements, dispute notices, refutations, and extensions, each published by the party that makes it and dated by the record's witnesses. The second is the infrastructure's answer to the judge's own request for the artifact.
+
+An artifact is \emph{filed} when the record contains either the infrastructure's signed receipt for its digest or the artifact itself; $\tfile$ is the time of the earliest such entry. A \emph{verdict} is either $\emptyset$ (no deviation established) or a disjunction $\psi=X_1\vee\dots\vee X_\ell$ of parties; it is \emph{individual} if $\ell=1$. A verdict is \emph{true} in a run if at least one of $X_1,\dots,X_\ell$ deviated from its specified algorithm in that run, where the algorithms include the duties of Section~\ref{sec:deadlines}. The \emph{goal} $\gamma(\Hart)$ for a filed digest holds if, by $\taustar$, the record contains an $\OPEN$ statement of the authority whose opening $(P,r)$ reproduces the commitment $\Hcommit$ of the artifact with that digest. If $\taustar=\infty$ the goal holds vacuously, and only disputes about rejections, heard by an arbiter, remain.
+
+\begin{definition}[Accountability]\label{def:acc}
+A judge $\alg{J}$ is $\varepsilon$-accountable for $\gamma$ if, for every PPT adversary that controls any subset of $\{\Psub,\Pinf,\Pauth\}$ and the operator of the public record:
+\begin{itemize}
+\item \emph{Fairness.} The probability that $\alg{J}$ outputs a verdict that is not true is at most $\varepsilon$.
+\item \emph{Completeness.} For every filed digest whose goal fails, $\alg{J}$ outputs a nonempty verdict once $\taustar$ has passed on the record.
+\end{itemize}
+\end{definition}
+
+Fairness subsumes non-incrimination: a verdict that names only honest parties is not true. Fairness alone is satisfied by a judge that never blames anyone, which is why completeness is required. Individuality is a separate property: Theorem~\ref{thm:acc} shows that every verdict is individual except in one situation where public evidence cannot separate two parties, and names it.
+
+\section{Threat Model}\label{sec:threat}
+
+\subsection{Adversarial Capabilities}
+
+The adversary controls the entire operational infrastructure---application logic, databases, storage, audit logs, hosting---with full administrative privilege. It may delete, reorder, suppress, replay, delay, corrupt, or selectively disclose artifacts, serve different views to different parties, and deviate arbitrarily from the protocol. It is computationally bounded (PPT) and cannot break the underlying primitives. It may also register as a submitter under keys of its choice and interact with the disclosure authority as any submitter can; this is what the statement oracle of Definition~\ref{def:bb} models. It may refuse a report outright. For accountability (Definition~\ref{def:acc}) the adversary may instead, or in addition, control the submitter, the authority, the operator of the public record, and up to $f$ of its witnesses.
+
+\subsection{Cryptographic Assumptions}\label{sec:assumptions}
+
+We assume:
+\begin{itemize}
+\item collision resistance of SHA3-256~\cite{fips202}, and of SHA-256 inside the HPKE key schedule (used only for accountability, Theorem~\ref{thm:acc});
+\item PRF security of HMAC-SHA3-256 (commitments) and of HMAC-SHA256 (HKDF inside HPKE);
+\item IND-CCA security of ML-KEM-768 (FIPS~203~\cite{fips203});
+\item IND-CPA security of AES-256-GCM;
+\item EUF-CMA security of ML-DSA-65 (FIPS~204~\cite{fips204});
+\item that a PPT adversary cannot produce, except with negligible probability, an ML-KEM-768 ciphertext that an honest key pair fails to decapsulate to its encapsulated secret. For honestly sampled coins this probability is at most $\delta\le2^{-164.8}$ per ciphertext; for adversarial coins, decryption-failure attacks on ML-KEM-768 are far from practical at this failure rate;
+\item for accountability only, two assumptions on the public record. \emph{(W)} Of its $n$ pinned witnesses at most $f$ are corrupt, the quorum satisfies $2q-n>f$ and $q\le n-f$, and honest witnesses have correct clocks. \emph{(L)} An entry posted by an honest party is in a quorum-cosigned head within a delay $\mu$, fresh heads appear at least every $\mu$, and entries and heads can be retrieved, as can the answer of an honest infrastructure to the judge.
+\end{itemize}
+The clock error of honest witnesses is absorbed in $\mu$, which is small against the windows of Section~\ref{sec:deadlines} ($4\mu\le\Wsrv$ suffices). A date computed from the heads one party has seen can be up to $\mu$ later than the date computed from all heads, so honest parties act at least $2\mu$ before a deadline as they compute it.
+
+\paragraph{Quantum adversaries.} The reductions in this paper are straight-line and black-box: they run the adversary once, never rewind it, and use no random oracle. They therefore carry over, with the same bounds, to a quantum polynomial-time adversary that queries the parties classically, provided each primitive above is secure against such an adversary. Classical queries are the right model here, because every oracle of Definition~\ref{def:bb} is a party running on a classical computer.
+
+Table~\ref{tab:assumptions} records which result uses which assumption. Two absences are deliberate. Commitment hiding needs only the PRF property of HMAC-SHA3-256 under a secret key (Section~\ref{sec:commit}); SHA3-256 is never modeled as a random oracle. And INT-CTXT of AES-256-GCM is not used by any theorem: the submitter's signature binds the ciphertext body, and key confirmation binds the key to the transcript. AES-256-GCM provides it anyway, as HPKE requires an AEAD, and it serves as defense in depth.
+
+\subsection{Trust Assumptions and Non-Goals}\label{sec:trust}
+
+CSVS assumes a disclosure authority trusted for confidentiality only: it holds $\skauth$, decrypts correctly, does not disclose what it reads before $\taustar$, and does not collude with the infrastructure. If the authority and the infrastructure are the same organization, Backend Blindness is vacuous, because the party that cannot read is handed the key by the party that can. A deployment must therefore place the authority in a different trust domain from the infrastructure; Section~\ref{sec:rotation} discusses threshold authorities that would weaken even this assumption.
+
+Authority compromise degrades the system asymmetrically:
+\begin{itemize}
+\item \emph{Confidentiality fails}: a malicious authority reads, and can leak, every artifact. This is unavoidable---it holds the key---and it is not accountable: reading and leaking leave no protocol evidence.
+\item \emph{Integrity and authenticity do not fail}: signatures are the submitters', so a malicious authority cannot forge, alter, or backdate a submission (Theorem~\ref{thm:integrity}). A false rejection is attributed to it when the submitter can refute, and to the pair $\Psub\vee\Pauth$ when it cannot (Theorem~\ref{thm:acc}).
+\item \emph{Availability is not guaranteed, but silence is attributed}: a malicious authority can decline to publish a statement. It cannot then claim that it was never served the artifact, because that claim must be made in the public record within a service window, where the infrastructure can answer it by publishing the artifact (Section~\ref{sec:deadlines}). An authority that says nothing by the deadline is named individually.
+\end{itemize}
+
+CSVS mitigates payload-size leakage via quantized padding (Section~\ref{sec:padding}) but does not hide timing or traffic metadata; those require orthogonal network-level techniques. A submitter who is the only party submitting in a given window is not protected by padding.
+
+\subsection{Key Distribution}\label{sec:keydist}
+
+CSVS security critically depends on submitters possessing an authentic $\pkauth$. We state this as a formal claim because it bounds every other guarantee.
+
+\begin{proposition}[Key substitution defeats Backend Blindness]\label{prop:keysub}
+Let $\mathcal{A}$ be an infrastructure adversary controlling the channel through which a submitter obtains $\pkauth$. Then $\mathcal{A}$ generates $(\mathit{sk}',\mathit{pk}')$, serves $\mathit{pk}'$ in place of $\pkauth$, and recovers $P$ from the resulting artifact with probability~1 by running $\alg{Reveal}$ with $\mathit{sk}'$. No component of the protocol prevents this.
+\end{proposition}
+\begin{proof}
+Immediate from correctness: the submitter's artifact is a well-formed encapsulation to $\mathit{pk}'$, and $\mathcal{A}$ holds $\mathit{sk}'$.
+\end{proof}
+
+What the protocol does provide is evidence. The transcript carries $\fp(\pkauth)$ in the clear, so a verifier who knows the authentic fingerprint (the $\fpstar$ argument of $\alg{Verify}$) detects the substitution after the fact; and the infrastructure, if it serves a key manifest at all, signs it, so serving a substituted key is itself an attributable act (Section~\ref{sec:impl} implements this as a signed ``served manifest''). This is evidence, not prevention, and the lost confidentiality is not recoverable. Deployments must establish authenticity out of band through one of:
+\begin{enumerate}
+\item \emph{Out-of-band distribution}: $\pkauth$ via a channel independent of the infrastructure (the authority's own HTTPS/DNSSEC domain, or signed email).
+\item \emph{Fingerprint pinning (TOFU)}: submitters pin $\fp(\pkauth)$ after first authentic retrieval, analogous to SSH host keys. This is the lowest-cost mitigation and should be considered mandatory.
+\item \emph{Key transparency}: publish $\pkauth$ in a CONIKS-style~\cite{coniks} or CT-style~\cite{rfc6962} append-only log with witnesses or gossip, so an unauthorized key change is detected.
+\item \emph{Threshold authorities}: $t$-of-$n$ independent authority keys, requiring compromise of at least $t$ distribution channels (Section~\ref{sec:rotation}).
+\end{enumerate}
+If the infrastructure can substitute $\pkauth$ undetected, all Backend Blindness guarantees are void. Production deployments must implement robust key verification; our reference implementation refuses to seal to, or verify against, a key whose fingerprint is not pinned. The fingerprint also covers the policy $\pol$, so the same pin fixes the deadlines and names the public record: an authority that changes its minimum embargo, or the record it answers on, has a new fingerprint.
+
+\paragraph{The infrastructure's key.} The judge needs an authentic $\pkinf$ as well: a receipt is evidence only against the key the judge has pinned. An infrastructure that could present receipts under a key of its choice could disown every receipt it issued. $\pkinf$ is therefore distributed and pinned like $\fp(\pkauth)$, preferably in the same key-transparency log, and a key rotation is a signed statement under the previous key, published in the record.
+
+\section{The CSVS-v6 Protocol}\label{sec:protocol}
+
+We fix the suite used throughout: key encapsulation and payload encryption via HPKE base mode (RFC~9180~\cite{rfc9180}) with the ML-KEM-768 KEM of~\cite{hpkepq} (KEM identifier \texttt{0x0041}), KDF HKDF-SHA256 (\texttt{0x0001}), and AEAD AES-256-GCM (\texttt{0x0002}); signatures ML-DSA-65; hashing and MACs over SHA3-256 (as HMAC-SHA3-256). The protocol version string is \ver{} and the suite identifier is~1.
+
+\subsection{Canonical Encoding and Domain Separation}\label{sec:encoding}
+
+Two implementations that serialize the same logical transcript differently produce different digests and fail to interoperate, so we fix a single rule.
+
+\paragraph{Length-prefixed encoding.} For a byte string $x$ with $|x|<2^{32}$, write $\langle x\rangle:=\BE{32}(|x|)\,\|\,x$, where $\BE{32}$ is the 4-byte big-endian length. A tuple is the concatenation of its length-prefixed fields: $\enc(x_1,\dots,x_n):=\langle x_1\rangle\|\cdots\|\langle x_n\rangle$. Integers are first written as fixed-width big-endian strings ($\BE{16}$, $\BE{32}$, $\BE{64}$) and then length-prefixed like any other field, so there are no special cases. Decoding is strict: a trailing byte, a truncated prefix, or a truncated field is rejected, so every accepted byte string has exactly one parse. This removes the concatenation ambiguity by which $(ab,c)$ and $(a,bc)$ would otherwise collide.
+
+\paragraph{Domain separation.} A label written $\lab{x}$ denotes the ASCII string \texttt{CSVS-v6/x}. Every hash and MAC is domain-separated by a distinct label, applied uniformly:
+\begin{align*}
+H(d,x_1,\dots,x_n)&:=\mathrm{SHA3\textnormal{-}256}(\enc(d,x_1,\dots,x_n)),\\
+\mathrm{MAC}_k(d,x_1,\dots,x_n)&:=\mathrm{HMAC\textnormal{-}SHA3\textnormal{-}256}(k,\enc(d,x_1,\dots,x_n)).
+\end{align*}
+When a tuple appears as an argument, its fields are spread: for $T=(x_1,\dots,x_n)$, $H(d,T)$ means $H(d,x_1,\dots,x_n)$. The labels are \lab{fingerprint}, \lab{genesis}, \lab{payload}, \lab{commit-key}, \lab{commit-leaf}, \lab{commit-root}, \lab{kem-ct}, \lab{hpke-info}, \lab{transcript-core}, \lab{transcript}, \lab{key-confirm}, \lab{ciphertext}, \lab{artifact}, \lab{receipt}, \lab{checkpoint}, \lab{served-manifest}, \lab{statement}, \lab{dispute}, \lab{refute}, \lab{extend}, \lab{log-entry}, \lab{record-config}, \lab{record-entry}, and \lab{cosignature}. Signatures are domain-separated too: every ML-DSA-65 signature is computed with a FIPS~204 context string equal to the label of what is signed (\lab{artifact} for the artifact signature, \lab{receipt} for a receipt, \lab{checkpoint} for a log head, \lab{served-manifest} for a key manifest the infrastructure serves, \lab{statement} for an authority statement, \lab{dispute} for a dispute notice, \lab{refute} for released coins, \lab{extend} for an extension, \lab{cosignature} for a witness's cosignature). Fingerprints are $\fp(\pkauth)=H(\lab{fingerprint},\texttt{authority},\mathit{ek},\mathit{vk},\pol)$, with the encoded policy $\pol$ of Section~\ref{sec:deadlines}, and $\fp(\pksub)=H(\lab{fingerprint},\texttt{submitter},\vksub)$.
+
+\subsection{Blinded Field-Level Commitments}\label{sec:commit}
+
+A payload is a list of named fields $P=\bigl((\mathit{name}_1,v_1),\dots,(\mathit{name}_k,v_k)\bigr)$ with distinct names; an unstructured payload is the single field $(\texttt{report},\cdot)$. Fields let the authority later open a subset (e.g.\ asset and weakness) while the rest stay hidden (Section~\ref{sec:cvd}). Commit with a fresh $r\gets\{0,1\}^{256}$:
+\begin{align*}
+r_j&=\mathrm{MAC}_{r}(\lab{commit-key},\BE{32}(j)), && j=0,\dots,k,\\
+\ell_j&=\mathrm{MAC}_{r_j}(\lab{commit-leaf},\BE{32}(j),\mathit{name}_j,v_j), && j=1,\dots,k,\\
+\mathit{root}&=\mathrm{MTH}\bigl(\ell_1,\dots,\ell_k\bigr),\\
+\Hcommit&=\mathrm{MAC}_{r_0}(\lab{commit-root},\BE{32}(k),\mathit{root}),
+\end{align*}
+where MTH is the RFC~9162~\cite{rfc9162} Merkle tree head over SHA3-256, taking $\ell_1,\dots,\ell_k$ as leaf data (each leaf hash is $\mathrm{SHA3\textnormal{-}256}(\texttt{0x00}\|\ell_j)$, each interior node $\mathrm{SHA3\textnormal{-}256}(\texttt{0x01}\|\mathit{left}\|\mathit{right})$). A partial opening of field $j$ reveals $r_0$, the key $r_j$, $(\mathit{name}_j,v_j)$, and the audit path to $\mathit{root}$; unopened fields remain hidden because their leaves are PRF outputs under keys $r_{j'}$ that are never revealed.
+
+\begin{remark}[Hiding from a PRF, not a random oracle]\label{rem:prf}
+Because each leaf and the root commitment are keyed by secret, uniform values $(r_j,r_0)$, hiding follows from the PRF security of HMAC-SHA3-256: an adversary who does not know $r$ cannot distinguish $\Hcommit$ from random even on a small, enumerable payload space. Binding follows from collision resistance of SHA3-256. All HMAC keys here are exactly 32 bytes, so the HMAC key padding is injective and an HMAC collision under two different keys is a SHA3-256 collision.
+\end{remark}
+
+\paragraph{Why blinding is essential, not optional.} In the deployments CSVS targets the payload space is often small and enumerable: a determination that is approved or rejected; a bid rounded to a known denomination; a national identifier with a fixed digit count. An unblinded commitment $\mathrm{SHA3}(P)$ is invertible by exhaustive hashing. A hash conceals perfectly against an adversary who does not know what to search for, and in these systems the adversary always does. Storing $r$ inside the ciphertext (below), rather than publishing or retaining it, ensures it is revealed in the same act, under the same key, as the payload.
+
+\subsection{Artifact Generation (Submitter)}\label{sec:submit}
+
+Let $P$ be the payload, $(\sksub,\pksub)$ the submitter's ML-DSA-65 key pair, $\pkauth=(\mathit{ek},\mathit{vk},\pol)$ the authority's public key, $\mathit{ctx}$ the program context string, $\taupub$ the requested publication date in Unix seconds (with $2^{64}-1$ for $\infty$), $i\ge1$ the chain index, and $\Hchain{i-1}$ the previous chain head. The chain is per submitter key and per context (Section~\ref{sec:temporal}); its first link is
+\[
+\Hchain{0}:=H(\lab{genesis},\mathit{ctx},\fp(\pksub)).
+\]
+\begin{enumerate}
+\item \emph{Blinded commitment.} Sample $r\gets\{0,1\}^{256}$ and compute $\Hcommit$ as in Section~\ref{sec:commit}.
+\item \emph{KEM encapsulation.} $(\shs,\mathit{ct})\gets\textnormal{ML-KEM.Encaps}(\mathit{ek})$ and $\Hct=H(\lab{kem-ct},\mathit{ct})$. A submitter that wishes to be able to refute (Section~\ref{sec:judge}) retains the 32-byte encapsulation coins $m$; see Remark~\ref{rem:coins}.
+\item \emph{Core transcript.}
+\begin{multline*}
+T_0=\bigl(\texttt{CSVS-v6},\ \BE{16}(1),\ \mathit{ctx},\ \fp(\pksub),\ \fp(\pkauth),\\ \Hcommit,\ \Hct,\ \BE{64}(\taupub),\ \BE{64}(i),\ \Hchain{i-1}\bigr),
+\end{multline*}
+and $\Hcore=H(\lab{transcript-core},T_0)$.
+\item \emph{Key schedule and confirmation.} Run the HPKE base-mode key schedule on $\shs$ with $\mathit{info}=\enc(\lab{hpke-info})$ and an empty PSK, obtaining an encryption context with key, base nonce, and exporter secret. Derive the key-confirmation tag
+\[
+\kc=\textnormal{HPKE.Export}\bigl(\enc(\lab{key-confirm},\Hcore),\,32\bigr).
+\]
+The transcript is $T=(T_0,\kc)$, a tuple of eleven fields.
+\item \emph{Transcript hash.} $\Htr=H(\lab{transcript},T)$. This value is also $\Hchain{i}$ (Section~\ref{sec:temporal}).
+\item \emph{Padding (mandatory).} Form the encryption plaintext $M=r\,\|\,\BE{64}(|\hat P|)\,\|\,\hat P$, where $\hat P=\enc(\lab{payload},\BE{32}(k),\mathit{name}_1,v_1,\dots,\mathit{name}_k,v_k)$ is the encoded payload; pad $M_{\mathrm{pad}}=M\,\|\,0^{B-|M|}$ where $B$ is the smallest size class $\ge|M|$ (Section~\ref{sec:padding}).
+\item \emph{Encryption.} $C=\textnormal{HPKE.Seal}(\mathit{aad}=\Htr,M_{\mathrm{pad}})$ under the HPKE encryption context, at sequence number~0. The AEAD nonce is the HPKE base nonce; because each artifact has a fresh encapsulation, the single-use key and nonce come from the key schedule and are not transmitted.
+\item \emph{Artifact digest and signature.}
+\begin{align*}
+\Hart&=H(\lab{artifact},\Htr,H(\lab{ciphertext},C)),\\
+\sigma&=\textnormal{ML-DSA.Sign}(\sksub,\Hart;\ \textnormal{context }\lab{artifact}).
+\end{align*}
+The artifact is $A=(T,\mathit{ct},C,\sigma)$, encoded on the wire as $\enc(\lab{artifact},\enc(T),\mathit{ct},C,\sigma)$.
+\end{enumerate}
+
+\paragraph{The invariant.} Every component of $A$ is covered by $\sigma$: the transcript $T$ directly; $\mathit{ct}$ through $\Hct\in T$; and $C$ through $\Hart$. There is no unsigned component. A corruption of any component after signing is therefore attributable to whoever held the artifact, not to the submitter (Proposition~\ref{prop:attr}).
+
+\begin{remark}[Retained coins and FIPS~203]\label{rem:coins}
+Refutation (Section~\ref{sec:judge}) requires the submitter to keep the 32-byte encapsulation message $m$ and later re-run encapsulation deterministically to reproduce $\mathit{ct}$. FIPS~203~\cite{fips203} recommends not exposing the internal (deterministic) encapsulation interface to applications and destroying such intermediate values. Retaining $m$ is therefore a deliberate, documented departure, local to the submitter's own device. A deployment that must remain inside a validated module uses randomized encapsulation and forgoes refutation; a $\KC$ rejection of its artifacts then ends in the joint verdict $\Psub\vee\Pauth$, because public evidence cannot say which of the two deviated (Theorem~\ref{thm:acc}). Retaining the coins also has a cost: the artifact must be sealed with the deterministic encapsulation, which the reference implementation provides in pure Python and which makes sealing several times slower (Section~\ref{sec:timing}). The implementation makes the choice a per-call flag.
+\end{remark}
+
+\subsection{Ingestion and Public Checks}\label{sec:ingest}
+
+Any party can run $\alg{Ingest}(A,\pksub,\pkauth)$ using only public values:
+\begin{enumerate}
+\item parse $A$ and $T$ under the strict encoding; reject malformed input;
+\item $\fp(\pksub)\stackrel{?}{=}$ the submitter fingerprint field of $T$;
+\item $\fp(\pkauth)\stackrel{?}{=}$ the authority fingerprint field of $T$, against the pinned $\fpstar$;
+\item the context field equals the expected program context;
+\item $|C|-16$ is a valid size class (Section~\ref{sec:padding});
+\item $H(\lab{kem-ct},\mathit{ct})\stackrel{?}{=}\Hct$;
+\item $\textnormal{ML-DSA.Verify}(\vksub,\sigma,\Hart;\ \textnormal{context }\lab{artifact})=1$.
+\end{enumerate}
+All seven checks are public, and the whole of $\alg{Ingest}$, signature included, runs before any secret-dependent step; the order among them does not affect security. The blind infrastructure runs exactly these checks at intake, then appends $\Hart$ to its log and returns a signed receipt (Section~\ref{sec:impl}). A blind backend cannot validate content, but it can and must validate structure.
+
+\subsection{Decryption and Statements (Authority)}\label{sec:decrypt}
+
+To open an artifact, the authority runs $\alg{Ingest}$ first, then:
+\begin{enumerate}
+\item $\shs\gets\textnormal{ML-KEM.Decaps}(\mathit{ct},\skauth)$ (implicit rejection: never raises);
+\item run the HPKE key schedule on $\shs$ and recompute $\kc'$; if $\kc'\neq\kc$ output $(\bot,\KC)$ and release nothing further;
+\item $M_{\mathrm{pad}}\gets\textnormal{HPKE.Open}(\mathit{aad}=\Htr,C)$; on failure output $(\bot,\AEADe)$;
+\item parse $M_{\mathrm{pad}}$ strictly: read $r$, $|\hat P|$, $\hat P$; require the trailing bytes to be zero and $40+|\hat P|\le|M_{\mathrm{pad}}|$; on failure output $(\bot,\PADe)$;
+\item recompute the commitment from $(r,\hat P)$; if it differs from $\Hcommit$ output $(\bot,\COMMITe)$;
+\item output $(P,r)$.
+\end{enumerate}
+
+\paragraph{Statements.} The authority's public statements are signed under $\mathit{vk}$ with the FIPS~204 context \lab{statement}, over an encoding that names the statement type and $\Hart$, and the authority publishes each one itself in the public record (Section~\ref{sec:record}), so the infrastructure cannot suppress them. The types are:
+\begin{itemize}
+\item $\OPEN(\Hart,P,r)$, due by $\taustar$. It carries the opening, not the KEM shared secret: the commitment binds $P$, so $\alg{Verify}$ needs nothing else. A \emph{partial} opening carries $r_0$, the opened fields with their keys $r_j$, and their audit paths; it is a distinct statement type and does not discharge the duty to open.
+\item $\REJECT(\Hart,e)$, where $e$ is \KC, \AEADe, \PADe, or \COMMITe. For $e=\KC$ there is no release material. For the other three, the release material is $\shs$, which a judge needs to replay the failing check. Because $\shs$ decrypts the artifact, it is released only at the publication event or privately to an arbiter (Section~\ref{sec:disputes}), as a signed $\RELEASE(\Hart,\shs)$ statement.
+\item $\DUPLICATE(\Hart,\Hart')$, naming an earlier artifact $\Hart'$ that the authority considers to cover the same content (Section~\ref{sec:cvd}).
+\item $\MISSING(\Hart)$: the infrastructure receipted $\Hart$ but has not served the authority an artifact with that digest that passes $\alg{Ingest}$.
+\end{itemize}
+The submitter signs two kinds of notice under $\sksub$: $\DISPUTE(\Hart)$, which records at once that it contests a rejection, and $\REFUTE(\Hart,m)$, which releases its encapsulation coins. The signature on $\REFUTE$ is not a formality. Coins that do not reproduce $\mathit{ct}$ count against the submitter, so if anyone could hand them in, anyone could frame an honest submitter by handing in random ones.
+
+Checking $\kc$ before the AEAD is what defeats the attack of Remark~\ref{rem:strong}: an artifact that reuses a victim's $\mathit{ct}$ under a new transcript yields a shared secret whose key schedule produces a $\kc'$ that cannot match the tag in that transcript without the shared secret, so the authority answers $\KC$ and releases nothing.
+
+\subsection{Third-Party Verification}\label{sec:verify}
+
+A verifier with $A$, an opening $(P,r)$, and the pinned $\fpstar$ runs the public checks of Section~\ref{sec:ingest} (which include the signature over $\Hart$ and the $\fpstar$ match), recomputes the commitment from $(P,r)$ and checks it against $\Hcommit$, and verifies the chain link: $\Hchain{i}=\Htr$ and the presence of the correct $\Hchain{i-1}$, down to $\Hchain{0}$ for the artifact's context. Decryption needs $\skauth$; everything else is public.
+
+\subsection{Policy, Filing, and Deadlines}\label{sec:deadlines}
+
+An obligation to publish ``at the agreed date'' is only as good as the evidence of what was agreed. If the date is not in the evidence, an authority that never publishes can answer every complaint with ``not yet''; if the submitter alone sets it, an honest authority can be blamed for not publishing a vulnerability tomorrow. This section fixes the date from public data that neither side controls alone.
+
+\paragraph{Policy.} The authority's public key contains
+\[
+\pol=\enc\bigl(\BE{64}(\Wmin),\ \BE{64}(\Wsrv),\ \BE{64}(\Wfile),\ \mathit{rec}\bigr),
+\]
+where $\Wmin$ is the minimum embargo, $\Wsrv$ the service window, $\Wfile$ the filing window (all in seconds), and $\mathit{rec}=H(\lab{record-config},\mathit{origin},\BE{32}(q),\mathit{vk}_1,\dots,\mathit{vk}_n)$ identifies the public record, its witnesses, and its quorum. A policy is valid only if $\Wmin\ge3\Wsrv$: one window to complain, one to cure, and one left for the authority to open. Because $\fp(\pkauth)$ covers $\pol$ and the transcript carries $\fp(\pkauth)$, every artifact is sealed to the policy in force, and the pin that protects the key protects the policy too.
+
+\paragraph{Filing.} The submitter publishes the infrastructure's receipt in the record. If the infrastructure refuses the artifact or stalls, the submitter publishes the \emph{artifact itself}. This costs no confidentiality: Backend Blindness already assumes that the adversary holds every byte of it. Either entry files the artifact, and $\tfile$ is the time of the earliest one. A platform can therefore decline to serve a researcher, but it cannot keep a report from the authority or from the record.
+
+\paragraph{Publication deadline.} An extension $\EXTEND(\Hart,\tau')$ counts only if it carries valid signatures of both the submitter and the authority. The deadline is
+\[
+\taustar=\max\bigl(\taupub,\ \tfile+\Wmin,\ \tau'_1,\ \tau'_2,\dots\bigr)
+\]
+over the published extensions. The submitter cannot force an early publication, because $\Wmin$ is under the authority's own pin; the authority cannot postpone one alone. Both can publish earlier by agreement, since any $\OPEN$ before $\taustar$ meets the goal.
+
+\paragraph{Duties.} The specified algorithms of the parties include the following.
+\begin{itemize}
+\item \emph{Submitter}: files the artifact within $\Wfile$ of timestamping it; signs $\REFUTE$ only over its own coins.
+\item \emph{Infrastructure}: receipts only artifacts that pass $\alg{Ingest}$; keeps every receipted artifact and presents it on request; answers each $\MISSING$ by publishing the artifact in the record within $\Wsrv$.
+\item \emph{Authority}: watches the record for filings addressed to it; if an artifact is receipted but it is not served one that passes $\alg{Ingest}$, publishes $\MISSING$ by $\tfile+\Wsrv$; publishes $\REJECT$ when a check fails; and publishes $\OPEN$, or the release material of its rejection, by $\taustar$.
+\end{itemize}
+Silence thus has a fixed meaning. An authority that does not complain in time is deemed to hold the artifact, and one that does complain has it by $\tfile+2\Wsrv$, a full service window before $\taustar$, or the infrastructure is at fault. The third window is not slack. With $\Wmin=2\Wsrv$ a platform could cure a complaint at the last permitted moment, comply with the letter of its duty, and leave an honest authority to be blamed for silence.
+
+\paragraph{Priority.} Let $t_s$ be an independent timestamp on $\Hart$. The artifact's priority date is $t_s$ if $\tfile\le t_s+\Wfile$, and $\tfile$ otherwise. Without this rule a submitter could timestamp a report, keep the vulnerability to itself for months, and claim priority the day someone else reports it.
+
+\section{Security Analysis}\label{sec:security}
+
+We state the guarantees and their assumptions here; the proofs are in Appendix~A.
+
+\subsection{Overview}
+
+\begin{table}[t]
+\centering\small
+\caption{Results and the assumptions each one uses. No result uses a random oracle or INT-CTXT of the AEAD.}\label{tab:assumptions}
+\begin{tabular}{@{}p{0.27\linewidth}p{0.66\linewidth}@{}}
+\toprule
+Result & Assumptions\\
+\midrule
+Thm.~\ref{thm:bb} Backend Blindness & IND-CCA ML-KEM-768; PRF HMAC-SHA256 (HPKE key schedule); IND-CPA AES-256-GCM; PRF HMAC-SHA3-256; EUF-CMA ML-DSA-65; CR SHA3-256\\
+Thm.~\ref{thm:integrity} Integrity, authenticity & CR SHA3-256; EUF-CMA ML-DSA-65\\
+Prop.~\ref{prop:attr} Case analysis of rejections & CR SHA3-256; CR SHA-256; EUF-CMA ML-DSA-65; decapsulation correctness\\
+Thm.~\ref{thm:acc} Accountability & EUF-CMA ML-DSA-65 (submitter, infrastructure, authority, and witness keys); CR SHA3-256; CR SHA-256; decapsulation correctness; (W), (L)\\
+Prop.~\ref{prop:record} Public record & CR SHA3-256; EUF-CMA ML-DSA-65 (witness keys); (W)\\
+Thm.~\ref{thm:context} Context binding & CR SHA3-256; EUF-CMA ML-DSA-65; IND-CCA ML-KEM-768; PRF HMAC-SHA256\\
+Thm.~\ref{thm:temporal} Temporal integrity & CR SHA3-256; a head published in the record\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{enumerate}
+\item \emph{Backend Blindness} (Theorem~\ref{thm:bb}): the infrastructure learns nothing about payloads beyond their size class, even when it registers its own submitter keys and sees every statement, partial opening, and release.
+\item \emph{Integrity and authenticity} (Theorem~\ref{thm:integrity}): an opening that verifies was committed to and signed by the submitter; this holds against a malicious authority.
+\item \emph{Case analysis of rejections} (Proposition~\ref{prop:attr}): every rejection falls into one of four publicly distinguishable cases.
+\item \emph{Accountability} (Theorem~\ref{thm:acc}): the judge never blames an honest party except with negligible probability, always returns a verdict when a filed artifact is not opened on time, and returns a joint verdict only in one named situation.
+\item \emph{Context binding} (Theorem~\ref{thm:context}) and \emph{temporal integrity} (Theorem~\ref{thm:temporal}).
+\end{enumerate}
+
+\subsection{Backend Blindness}\label{sec:bb}
+
+\begin{theorem}[Backend Blindness]\label{thm:bb}
+For any PPT adversary $\mathcal{A}$ making $q_S$ challenge queries (including those with $P_0=P_1$), on payloads of at most $k$ fields, $q_R$ statement queries, and any number of partial-opening queries, there are reductions $\mathcal{B}_1,\dots,\mathcal{B}_6$, each running in about the time of $\mathcal{A}$, such that
+\[
+\Adv^{\mathrm{BB}}_{\Pi}(\mathcal{A})\ \le\ 2\Bigl(\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}(\mathcal{B}_5)+\Adv^{\mathrm{CR}}_{\textnormal{SHA3-256}}(\mathcal{B}_6)+\varepsilon_{\mathrm{coll}}+q_S\cdot\varepsilon_{\mathrm{ch}}\Bigr),
+\]
+\begin{multline*}
+\varepsilon_{\mathrm{ch}}=\Adv^{\mathrm{IND\textnormal{-}CCA}}_{\textnormal{ML-KEM-768}}(\mathcal{B}_1)+3\,\Adv^{\mathrm{PRF}}_{\textnormal{HMAC-SHA256}}(\mathcal{B}_2)\\
++\Adv^{\mathrm{IND\textnormal{-}CPA}}_{\textnormal{AES-256-GCM}}(\mathcal{B}_3)+(k+1)\,\Adv^{\mathrm{PRF}}_{\textnormal{HMAC-SHA3-256}}(\mathcal{B}_4)+\frac{q_R}{2^{255}},
+\end{multline*}
+where $\varepsilon_{\mathrm{coll}}\le q_S^2/2^{256}+q_S\delta$ bounds the probability that two honest encapsulations produce the same KEM ciphertext, and each multiple of an advantage term stands for that many reductions of the kind named.
+\end{theorem}
+
+The proof is a hybrid over the challenges, preceded by one global step. Each assumption enters at a specific point, and the structure explains why each mechanism of Section~\ref{sec:protocol} is there.
+\begin{itemize}
+\item \emph{The signature.} An adversary able to sign as the honest submitter could keep a challenge transcript, replace the ciphertext body, and obtain $\REJECT(\AEADe)$ together with $\shs$, which opens the challenge. The global step bounds this by EUF-CMA of ML-DSA-65. With the exclusion by digest, strong unforgeability is not needed.
+\item \emph{IND-CCA of the KEM.} The reduction must answer statement queries on adversarial artifacts whose KEM ciphertext differs from the challenge's; it does so with its own decapsulation oracle. Under a single-challenge game without such queries, IND-CPA of the KEM would suffice.
+\item \emph{Key confirmation.} Once the challenge's exporter secret is replaced by a random function, an adversarial transcript that reuses the challenge's KEM ciphertext carries a tag that matches with probability about $2^{-256}$ per query, so the authority answers $\KC$ and releases nothing. This is the hop that defeats the attack of Remark~\ref{rem:strong}.
+\item \emph{The PRFs.} The HPKE key schedule keys HKDF-Extract with the shared secret as the HMAC key, so only the ordinary PRF property of HMAC-SHA256 is used, not a dual-PRF assumption~\cite{dualprf}. Commitment hiding uses the PRF property of HMAC-SHA3-256: once to derive the per-field keys from the secret salt, and once for each field on which the two payloads differ. Those fields can never be opened, so the reduction knows them when the challenge is made and does not have to guess which fields the adversary will ask for.
+\end{itemize}
+
+\subsection{Integrity, Authenticity, and the Case Analysis of Rejections}\label{sec:integrity}
+
+\begin{theorem}[Integrity and authenticity]\label{thm:integrity}
+Any PPT adversary that produces $(A^\star,P^\star,r^\star)$ with $\alg{Verify}(A^\star,P^\star,r^\star,\pksub,\fpstar)=1$, where $P^\star$ was never submitted by the honest submitter, must either find a SHA3-256 collision or produce an EUF-CMA forgery under $\pksub$. This holds even against a malicious authority.
+\end{theorem}
+
+\begin{proposition}[Case analysis of rejections]\label{prop:attr}
+Let $\rho$ be a receipt for $\Hart$ that verifies under the pinned $\pkinf$, let $A'$ be the artifact the infrastructure presents for it, let the coins, if any, be released in a $\REFUTE$ notice that verifies under $\pksub$, and suppose the authority publishes $\REJECT(\Hart,e)$. Except with probability $\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}+\Adv^{\mathrm{CR}}_{\textnormal{SHA3-256}}+\Adv^{\mathrm{CR}}_{\textnormal{SHA-256}}+\varepsilon_{\mathrm{df}}$, where $\varepsilon_{\mathrm{df}}$ is the probability of a decapsulation failure, the evidence places the failure in exactly one of the following cases, and the cases are distinguished by public checks once the release material is available:
+\begin{enumerate}
+\item \emph{Infrastructure.} $\alg{Ingest}(A')$ fails or $\Hart(A')\neq\Hart$. The receipt shows the infrastructure accepted an artifact with digest $\Hart$ that passed $\alg{Ingest}$, so it is obliged to present one.
+\item \emph{Submitter.} $\alg{Ingest}(A')$ succeeds, and either the released $\shs$ confirms $\kc$ and the replayed check fails; or $e=\KC$ and the submitter's released coins reproduce $\mathit{ct}$ but $\kc$ does not confirm under the resulting secret, or reproduce a different ciphertext.
+\item \emph{Authority.} The released $\shs$ does not confirm $\kc$; or it confirms and the replayed checks succeed; or $e=\KC$ and the submitter's released coins reproduce $\mathit{ct}$ with a confirming $\kc$.
+\item \emph{Unresolved between submitter and authority.} $e=\KC$ and no signed coins are released.
+\end{enumerate}
+\end{proposition}
+
+The signature covers $\Hart=H(\lab{artifact},\Htr,H(\lab{ciphertext},C))$ with $\Htr=H(\lab{transcript},T)$ and $\Hct\in T$, so if $\alg{Ingest}(A')$ succeeds then $T$, $C$, and $\mathit{ct}$ are exactly what the submitter signed, and every later failure is a property of a signed artifact or of the authority's claim about it. Without $C$ under the signature, an infrastructure that flipped a byte of $C$ would produce an $\AEADe$ failure indistinguishable from a submitter who encrypted malformed content: detectable, but charged to the wrong party.
+
+\subsection{The Judge}\label{sec:judge}
+
+Attribution is performed by a deterministic, public procedure $\alg{J}$. Its inputs are the pinned $\fpstar$, $\pkinf$, and program context; the public record under the configuration that the pinned policy names; and the infrastructure's answer to $\alg{J}$'s own request for the artifact. It has no clock: \emph{now} is the earliest cosignature time of the freshest quorum head, $t(e)$ is the date of a record entry, and an entry is \emph{late} for a deadline $d$ only if some quorum head from $d$ or after omits it (Section~\ref{sec:record}). A step whose deadline has not passed ends in \emph{pending}. For a digest $\Hart$:
+\begin{enumerate}
+\item \emph{Filing.} Find the valid filings of $\Hart$: receipts that verify under $\pkinf$, and artifacts in the record with that digest that pass $\alg{Ingest}$. If there are none, nothing is owed: output $\emptyset$. Otherwise let $\tfile$ be the date of the earliest.
+\item \emph{Custody.} If $\Hart$ is receipted, request the artifact from the infrastructure. If it does not present one with that digest that passes $\alg{Ingest}$, output $\Pinf$. Let $A^\ast$ be the artifact presented, or the one in the record if $\Hart$ is not receipted.
+\item \emph{Service.} If $\Hart$ is receipted and the authority published $\MISSING(\Hart)$, not late for $\tfile+\Wsrv$, let $d=\max(\tfile,t(\MISSING))+\Wsrv$. If the artifact is not in the record by $d$, output $\Pinf$.
+\item \emph{Equivocation.} If the authority signed both an $\OPEN$ and a $\REJECT$ for $\Hart$, or two $\REJECT$s with different error types, output $\Pauth$.
+\item \emph{Availability.} Compute $\taustar$. If the record holds no $\OPEN$ or $\REJECT$ by $\taustar$, or only late ones, output $\Pauth$.
+\item \emph{Opening.} For $\OPEN(\Hart,P,r)$: if $(P,r)$ reproduces the commitment $\Hcommit$ of $A^\ast$, output $\emptyset$; otherwise output $\Pauth$. (The chain check of $\alg{Verify}$ is deliberately not part of this step: the previous head is the submitter's to supply, and Theorem~\ref{thm:temporal} covers it.)
+\item \emph{Rejection with release.} For $\REJECT(\Hart,e)$ with $e\in\{\AEADe,\PADe,\COMMITe\}$: if $\shs$ has not been released by $\taustar$, output $\Pauth$. Otherwise recompute the key schedule from $\shs$: if $\kc$ does not confirm, output $\Pauth$; if it confirms, replay steps 3--5 of Section~\ref{sec:decrypt} and output $\Psub$ if a check fails and $\Pauth$ if all pass.
+\item \emph{Key-confirmation rejection.} For $\REJECT(\Hart,\KC)$: ignore coins that are not in a $\REFUTE$ notice signed under $\sksub$. Given signed coins $m$, recompute $(\shs',\mathit{ct}')\gets\textnormal{ML-KEM.Encaps}(\mathit{ek};m)$. If $\mathit{ct}'=\mathit{ct}$ and $\kc$ confirms under $\shs'$, output $\Pauth$; otherwise output $\Psub$. If there are no signed coins by $\taustar$, output $\Psub\vee\Pauth$.
+\end{enumerate}
+Two rules keep selective evidence from mattering. $\alg{J}$ asks the infrastructure for the artifact itself rather than accepting a claim that it was not presented, and it takes the submitter's key from the artifact that passes $\alg{Ingest}$, not from whoever requests the judgment. Publishing more heads can only sharpen dates, so a party that relies on an entry keeps the head it received when it posted. Later evidence can also refine a verdict: coins published after $\taustar$ turn the joint verdict of the last step into an individual one, and the joint verdict remains true.
+
+A $\DUPLICATE$ statement does not replace $\OPEN$ and does not change the verdict; what can be checked is that the earlier artifact it names has the earlier priority date (Section~\ref{sec:deadlines}). Whether two reports describe the same vulnerability is a judgment about content, which $\alg{J}$ does not make (Section~\ref{sec:cvd}).
+
+\subsection{Disputes and Confidentiality}\label{sec:disputes}
+
+Every piece of release material decrypts the artifact it concerns. The authority's $\shs$ gives the AEAD key directly. The submitter's coins $m$ give $\shs$ by re-encapsulation, and from it the same key. A dispute resolved in public is therefore a disclosure event. Within the trust model nothing new is lost when the authority is the deviating party---it could leak the payload anyway---but the cost would fall on the wrong people: an honest researcher would have to publish an unpatched vulnerability to clear their name, harming the users of the affected software.
+
+CSVS therefore separates the record of a dispute from its evidence:
+\begin{itemize}
+\item \emph{Record now.} A submitter who receives a $\REJECT(\KC)$ it believes false publishes $\DISPUTE(\Hart)$ at once. The authority's $\REJECT$ is likewise published when made. The record dates both.
+\item \emph{Evidence at the publication event.} The signed coins, or the authority's $\shs$, are released by $\taustar$, when the payload is due to become public anyway, and $\alg{J}$ decides then.
+\item \emph{Arbiter, optionally.} A deployment that needs a verdict before $\taustar$, or that has $\taustar=\infty$, names an arbiter in advance. The release material goes to the arbiter privately; the arbiter runs $\alg{J}$ and publishes a signed verdict. The arbiter is then trusted for confidentiality exactly as the authority is, and for running $\alg{J}$ correctly.
+\end{itemize}
+A rejected submitter does not have to wait to be heard: it can re-seal and resubmit at once. Priority stays with the first artifact, and if $\alg{J}$ later finds the rejection false, the first artifact is the one that counts. A zero-knowledge proof that the coins reproduce $\mathit{ct}$ and a confirming $\kc$ would allow a public verdict before $\taustar$ without disclosure; the statement involves ML-KEM encapsulation and the HPKE key schedule, and we leave an efficient proof to future work.
+
+\subsection{Accountability}
+
+\begin{theorem}[Accountability]\label{thm:acc}
+Let $\alg{J}$ be the judge of Section~\ref{sec:judge} and consider any PPT adversary that controls any subset of $\{\Psub,\Pinf,\Pauth\}$, the operator of the public record, and at most $f$ of its $n$ witnesses, and for which at most $q_A$ artifacts are filed. Assume (W) and (L).
+\begin{enumerate}
+\item[(a)] \emph{Fairness.} $\alg{J}$ is $\varepsilon$-accountable with
+\begin{multline*}
+\varepsilon\ \le\ \sum_{X\in\{\Psub,\Pinf,\Pauth\}}\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}(\mathcal{B}_X)+n\,\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}(\mathcal{B}_W)\\ +\Adv^{\mathrm{CR}}_{\textnormal{SHA3-256}}+\Adv^{\mathrm{CR}}_{\textnormal{SHA-256}}+\varepsilon_{\mathrm{df}},
+\end{multline*}
+where $\varepsilon_{\mathrm{df}}$ is the probability that some filed artifact's KEM ciphertext fails to decapsulate to its encapsulated secret: at most $q_A\delta$ for honestly sampled coins, and negligible for adversarial coins by the assumption of Section~\ref{sec:assumptions}.
+\item[(b)] \emph{Completeness.} For every filed digest whose goal fails, $\alg{J}$ outputs a nonempty verdict as soon as the record has a quorum head dated $\taustar+\mu$ or later. No cryptographic assumption is used.
+\item[(c)] \emph{Individuality.} Every nonempty verdict is individual except one: a $\KC$ rejection with no signed coins by $\taustar$ yields $\Psub\vee\Pauth$.
+\end{enumerate}
+\end{theorem}
+
+Three consequences deserve stating. The case that matters most in practice, an authority that simply never answers, now has an individual verdict. Second, a submitter that uses randomized encapsulation (Remark~\ref{rem:coins}) can never be blamed individually for a $\KC$ rejection, but neither can it clear itself: the verdict stays joint. Third, the $\varepsilon_{\mathrm{df}}$ term is real: from public evidence a decapsulation failure looks exactly like a false rejection, so an honest authority is blamed with probability at most $\delta\le2^{-164.8}$ per artifact. No policy can do better without a proof of decapsulation failure, which would require the secret key.
+
+\paragraph{What is not accountable.} Accountability in CSVS covers the goal $\gamma$: that every filed artifact is opened correctly by $\taustar$. It does not cover confidentiality. A key holder who reads early, or leaks what it read, leaves no protocol evidence. Nor does it cover judgments about content---whether two reports are duplicates, how severe a vulnerability is, what bounty it deserves. CSVS makes those judgments auditable after the fact by opening the reports they concern; it does not decide them.
+
+\subsection{Context Binding}
+
+\begin{theorem}[Context binding]\label{thm:context}
+Let $A=(T,\mathit{ct},C,\sigma)$ be produced by an honest submitter under a protocol version, suite, authority key and policy, program context, publication date, chain index, and previous head, and let $A'$ pass $\alg{Ingest}$ with any of these parameters changed.
+\begin{enumerate}
+\item[(a)] If $A'$ names the honest submitter, it is an artifact that submitter produced, except with probability $\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}+\Adv^{\mathrm{CR}}_{\textnormal{SHA3-256}}$. In particular, neither $\sigma$ nor $C$ can be moved to another context under the submitter's name.
+\item[(b)] If $A'$ carries $\mathit{ct}$ under a transcript whose core hash differs from that of $A$, the authority answers $\KC$ and releases nothing, while the shared secret of $A$ has not been released, except with probability $\Adv^{\mathrm{IND\textnormal{-}CCA}}_{\textnormal{ML-KEM-768}}+3\,\Adv^{\mathrm{PRF}}_{\textnormal{HMAC-SHA256}}+q_R/2^{255}$.
+\end{enumerate}
+\end{theorem}
+
+An adversary may still copy $C$ into an artifact of its own under its own KEM ciphertext; that artifact names the adversary as its author and fails to open, which is a failure attributed to the adversary as submitter.
+
+\subsection{Concrete Security}\label{sec:concrete}
+
+We give a parametric bound rather than a single number, because a NIST security category (a cost comparable to a key search) is not a distinguishing advantage, and the AEAD term depends on data volume. For adversary running time $t$, $q_S$ challenges, $q_R$ statement queries, and payloads of at most $k$ fields and $\sigma_B$ AES blocks, Theorem~\ref{thm:bb} instantiates to
+\begin{align*}
+\Adv^{\mathrm{BB}}_{\Pi}\le{}& 2\Adv^{\mathrm{EUF\textnormal{-}CMA}}_{\textnormal{ML-DSA-65}}(t)+2\Adv^{\mathrm{CR}}_{\textnormal{SHA3-256}}(t)+2\varepsilon_{\mathrm{coll}}\\
+&+2q_S\Bigl[\Adv^{\mathrm{IND\textnormal{-}CCA}}_{\textnormal{ML-KEM-768}}(t,q_R)+3\Adv^{\mathrm{PRF}}_{\textnormal{HMAC-SHA256}}(t)+(k+1)\Adv^{\mathrm{PRF}}_{\textnormal{HMAC-SHA3-256}}(t)\\
+&\qquad\quad+\Adv^{\mathrm{PRP}}_{\textnormal{AES-256}}(t)+\frac{\sigma_B^2}{2^{128}}+\frac{q_R}{2^{255}}\Bigr].
+\end{align*}
+The AES-256-GCM term is the birthday bound of the counter mode's PRP--PRF switch: for a single 1~MiB payload ($\sigma_B\approx2^{16}$ blocks) it is about $2^{-96}$ per challenge, not $2^{-128}$; it shrinks quadratically with payload size and is irrelevant for the kilobyte-scale reports CSVS targets. The dominant term is the ML-KEM-768 IND-CCA advantage, which at the targeted work factor is comfortably below any practical threshold but is a function of $t$, not a constant. The factor $2q_S$ comes from the generic hybrid over challenges; multi-challenge KEM bounds could tighten it, and we do not claim them. Correctness enters through $\varepsilon_{\mathrm{coll}}$ here and through $\varepsilon_{\mathrm{df}}$ in Theorem~\ref{thm:acc}; both are dominated by $\delta\le2^{-164.8}$ per artifact.
+
+\section{Verifiable Temporal Properties}\label{sec:temporal}
+
+CSVS models time as a partial order over commitments. For a sequence of artifacts from one submitter in one context, the $i$-th transcript $T_i$ carries the index $i$ and the previous head $\Hchain{i-1}$, with $\Hchain{i}=H(\lab{transcript},T_i)=\Htr^{(i)}$ and $\Hchain{0}=H(\lab{genesis},\mathit{ctx},\fp(\pksub))$.
+
+\paragraph{Chain ownership and scope.} The chain is owned by the submitter, who supplies $\Hchain{i-1}$ from its own previous artifact, and it is scoped to one submitter key \emph{and one program context}. Ownership avoids a global chain whose links the infrastructure would supply, which would enable split-view attacks. Scoping to the context has two effects. The index reveals only how many reports the submitter has sent to this program, not to others; and a head from one context cannot be spliced into another, because walking back from it reaches a different genesis. Two consequences follow for deployments. The context string must be globally unique, which is easiest when it contains a name the authority controls. And a submitter who must not be linkable across programs needs a separate key per program, since $\fp(\pksub)$ appears in every transcript. The genesis does not include $\fp(\pkauth)$: the authority rotates its key per epoch (Section~\ref{sec:rotation}), and restarting the chain at each rotation would leave the last artifact of every epoch without a successor that references it. Each transcript already binds the authority key in use.
+
+\paragraph{Order across submitters.} The per-submitter chains do not order artifacts from different submitters. That order comes from the public record (Section~\ref{sec:record}) and from timestamps. The platform's own log also fixes an order, the order of insertion, and consistency proofs between observed heads prevent it from being rewritten, but they do not prevent the platform from \emph{delaying} an insertion. A submitter who may need to prove priority therefore obtains a timestamp on $\Hart$ from an independent authority \emph{before} sending the artifact to the platform; the artifact digest is final at that point, and the platform has not yet seen it. The timestamp counts only if the artifact is then filed within $\Wfile$ (Section~\ref{sec:deadlines}).
+
+\paragraph{Efficiency.} Chaining on transcript hashes, which are computed anyway for signing, adds no hashing beyond artifact generation. Each link is 256 bits regardless of payload size; verifying a chain of $n$ artifacts is $O(n)$ hashes, or $O(\log n)$ with the Merkle-tree batch variant (Section~\ref{sec:impl}).
+
+\paragraph{Guarantees.} \emph{State-transition integrity}: any reordering or modification breaks the chain (Theorem~\ref{thm:temporal}). \emph{Pre-existence}: if an external observer records $\Hchain{i}$ before an event $E$ and the disclosed $(P_i,r_i)$ matches the commitment in $T_i$, then $P_i$ pre-existed $E$. \emph{Suppression detection}: combined with independent publication, omission is detectable, and because $T_{i+1}$ contains $\Hchain{i}$, a suppressed artifact leaves a dangling reference naming exactly what was removed.
+
+\paragraph{Forking.} A chain held solely by the submitter can be forked: the submitter may keep two divergent chains in the same context and disclose whichever is favorable. A timestamp alone does not prevent this: a time-stamp authority returns its token only to the requester, so a submitter can stamp both branches and show one. Filing does. Every filed digest is in the public record, its transcript carries the index, and two filed artifacts of one submitter at one index are a signed fork that any monitor reports. A branch that was never filed has no standing.
+
+\subsection{Two Different Services: Dating and Publishing}\label{sec:anchoring}
+
+A hash chain gives internal consistency, not truth: an infrastructure that controls every artifact and has never been observed can produce a fresh, internally coherent chain. Two external services anchor it, and they are not interchangeable.
+
+\emph{Dating} proves that a digest existed at a time. An RFC~3161~\cite{rfc3161} time-stamp authority does this in seconds. Its token is private to whoever requested it, so it proves existence but can prove neither that something was published nor that something is missing. CSVS uses it once, on $\Hart$, before the artifact is sent anywhere.
+
+\emph{Publishing} makes an entry visible to everyone, dates it, and---the property accountability needs---makes its \emph{absence} provable. Table~\ref{tab:anchors} compares substrates. Rekor v2 is an inclusion witness without a clock: v1's integrated time came from the log's own clock and was not part of the append-only structure, and v2 removes it~\cite{rekorv2}. A blockchain dates and publishes, with latency from seconds to hours. CSVS specifies a small substrate that does all three.
+
+\begin{table}[t]
+\centering\small
+\caption{What each substrate proves about a digest. ``Absence'' means that a third party can establish that an entry was \emph{not} there at a given date.}\label{tab:anchors}
+\begin{tabular}{lcccl}
+\toprule
+Substrate & Dates it & Publishes it & Proves absence & Typical latency\\
+\midrule
+RFC 3161 time-stamp authority & \checkmark & $\times$ & $\times$ & seconds\\
+Sigstore Rekor v2 & $\times$ & \checkmark & $\times$ & seconds\\
+OpenTimestamps (Bitcoin) & \checkmark & $\times$ & $\times$ & hours\\
+Public blockchain & \checkmark & \checkmark & \checkmark & seconds to hours\\
+Witnessed record (Section~\ref{sec:record}) & \checkmark & \checkmark & \checkmark & seconds\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The Public Record}\label{sec:record}
+
+The record is an append-only log of entries $\enc(\lab{record-entry},\mathit{kind},\Hart,\mathit{body})$ under an RFC~9162 Merkle tree over SHA3-256. Its kinds are the filings (a receipt or an artifact), the authority's statements, dispute and refutation notices, and extensions. Its operator is \emph{untrusted}. A head $(\mathit{size},\mathit{root})$ counts only as a \emph{quorum head}: one that carries valid signatures, under the context \lab{cosignature}, by at least $q$ of the $n$ witnesses named in the pinned configuration, each over
+\[
+\enc(\texttt{COSIGN},\ \mathit{origin},\ \BE{64}(\mathit{size}),\ \mathit{root},\ \BE{64}(t)),
+\]
+where $t$ is the witness's own clock reading. A witness keeps the last head it cosigned, cosigns a new one only with a consistency proof from it, never lets its clock run back, and stores its state before it releases a signature. It reads no entry and makes no judgment. A head with more than $q$ cosignatures counts as every quorum head that $q$ of them form, so a corrupt witness with a wild clock cannot move a date while $q$ honest ones cosign.
+
+The \emph{date} $t(e)$ of an entry is the minimum, over the known quorum heads that contain it, of the latest cosignature time of that head: an upper bound on when it was in the record. An entry is \emph{late} for $d$ if some quorum head whose cosignature times are all at least $d$ omits it.
+
+\begin{proposition}[Public record]\label{prop:record}
+Assume (W), EUF-CMA of ML-DSA-65 for the witnesses' keys, and collision resistance of SHA3-256. Except with the corresponding advantages: (i) of any two quorum heads, one's entries are a prefix of the other's; (ii) an entry in a quorum head whose cosignature times are all before $d$ is not late for $d$.
+\end{proposition}
+
+By (i) the operator cannot show different histories to different parties, and by (ii) a party that posted in time cannot be shown to have been late. What the record does need is liveness: an operator that refuses an honest authority's $\MISSING$ could get the authority blamed, which is why (L) is an assumption and not a theorem. A configuration that names several records, with the judge reading their union, would weaken (L) to one live record; this version specifies one. Witnesses need little: 4 witnesses with $q=3$ tolerate one that is corrupt or offline. The witnesses sign with ML-DSA-65, so the dates of the record, unlike RFC~3161 tokens, do not rest on classical signatures.
+
+\begin{theorem}[Temporal integrity]\label{thm:temporal}
+An adversary that reorders, omits, or modifies artifacts in a chain without detection---given a head published in the record---must find a SHA3-256 collision (for reordering or modification) or produce a dangling reference (for omission), both detectable by comparison against that head.
+\end{theorem}
+
+\section{Evaluation}\label{sec:eval}
+
+\subsection{What Was Measured}
+
+The evaluation measures the post-quantum suite itself. Every number in this section is produced by the reference implementation (Section~\ref{sec:impl}) with \texttt{csvs-seal bench}, which also writes the raw results as JSON; artifact sizes additionally follow exactly from the FIPS~203/204 parameters and the encoding of Section~\ref{sec:encoding}, independent of implementation.
+
+\paragraph{Measurement platform.} A Linux container on two virtual cores of an Intel Xeon at 2.1~GHz; Python~3.13, \texttt{cryptography}~51.0.1 over OpenSSL~4.1.1, which provides ML-KEM-768 and ML-DSA-65 natively. Medians over 500 runs (50 for 1~MiB payloads, 100 for the pure-Python encapsulation). The machine is shared, and medians moved by up to about 30\% between runs, so differences of a few hundredths of a millisecond in Table~\ref{tab:timing} carry no meaning. The platform differs from that of Version~5, and the two sets of timings should not be compared.
+
+\subsection{Timing}\label{sec:timing}
+
+A sealed 5~KiB report takes about 0.5~ms to generate with randomized encapsulation, or about 4~ms when the submitter retains its encapsulation coins; under 0.2~ms to ingest (public checks), to reveal, and to verify together with its opening (Table~\ref{tab:timing}).
+
+\paragraph{The signature is the largest stage.} The per-stage profile at 10~KiB, with native randomized encapsulation, is: commitment 39~$\mu$s, KEM encapsulation 20~$\mu$s, HPKE key schedule and confirmation 19~$\mu$s, padding and AEAD seal 9~$\mu$s, $\Hart$ 35~$\mu$s, and ML-DSA signing 219~$\mu$s. Signing is about 64\% of the summed stage medians and about 47\% of the end-to-end median at 10~KiB; medians are not additive, and the end-to-end figure also includes encoding and framing outside the six stages. Signing also varies the most, because of rejection sampling: its 95th percentile is 0.51~ms.
+
+\paragraph{Retaining the coins costs about 4~ms.} A submitter that wants to be able to refute a false $\KC$ rejection must seal with the deterministic encapsulation, so that the coins it keeps correspond to the ciphertext (Remark~\ref{rem:coins}). The native interface offers only randomized encapsulation, so \texttt{csvs-seal} implements the deterministic one in pure Python (FIPS~203 Algorithms~14 and~17), and it dominates such a seal. The judge runs the same code to re-encapsulate released coins. A native deterministic interface would remove the difference.
+
+\paragraph{The public record is cheap to compute and not small.} A witness cosigns a head in 0.17~ms, checking a head with 4 cosignatures takes 0.22~ms, and the judge decides an opened artifact in 0.36~ms given a checked view of the record. A head with 4 ML-DSA-65 cosignatures and the witnesses' keys is 21,216~bytes, and an entry that files a receipt is 3,531~bytes. The reference record cosigns a head per entry; a busy one would batch.
+
+\begin{table}[t]
+\centering\small
+\caption{Primitive costs (top) and the end-to-end pipeline by payload size (bottom), medians. ``Coins'' seals with the deterministic encapsulation so that the submitter can refute. Verification includes the opening.}\label{tab:timing}
+\begin{tabular}{lr}
+\toprule
+Primitive & Median\\
+\midrule
+ML-KEM-768 Encaps (native) & 20 $\mu$s\\
+ML-KEM-768 Encaps (det., Python) & 4.37 ms\\
+ML-KEM-768 Decaps & 31 $\mu$s\\
+ML-DSA-65 Sign$^\ast$ & 0.17 ms\\
+ML-DSA-65 Verify & 43 $\mu$s\\
+HPKE key schedule & 10 $\mu$s\\
+SHA3-256 & 454 MiB/s\\
+\bottomrule
+\end{tabular}
+
+\medskip
+\begin{tabular}{lrrrrr}
+\toprule
+Payload & \multicolumn{2}{c}{Seal (ms)} & Ingest & Reveal & Verify\\
+ & random & coins & (ms) & (ms) & (ms)\\
+\midrule
+200 B & 0.49 & 4.95 & 0.17 & 0.17 & 0.19\\
+1 KiB & 0.42 & 4.13 & 0.15 & 0.18 & 0.19\\
+5 KiB & 0.46 & 4.17 & 0.15 & 0.17 & 0.18\\
+10 KiB & 0.47 & 4.31 & 0.16 & 0.17 & 0.20\\
+100 KiB & 1.09 & 5.74 & 0.43 & 0.48 & 0.69\\
+1 MiB & 8.45 & 12.62 & 2.52 & 3.02 & 5.37\\
+\bottomrule
+\end{tabular}
+
+\smallskip
+\parbox{0.92\linewidth}{\footnotesize $^\ast$95th percentile 0.51~ms (rejection sampling).}
+\end{table}
+
+\subsection{Artifact Size}\label{sec:size}
+
+\begin{table}[t]
+\centering\small
+\caption{Exact artifact size under post-quantum parameters, for a single-field payload and a 14-byte context. The 4,724-byte fixed overhead is $\sigma$ 3,309 + $\mathit{ct}$ 1,088 + transcript 275 + framing 36 + AEAD tag 16; salt, length, and payload encoding add 81 bytes inside $M$. The transcript grows by a few bytes with the context string.}\label{tab:size}
+\begin{tabular}{rrrrrr}
+\toprule
+Payload & $|M|$ & padded body & $|C|$ & artifact & expansion\\
+\midrule
+200 B & 281 & 4,096 & 4,112 & 8,820 & 44.1$\times$\\
+1 KiB & 1,105 & 4,096 & 4,112 & 8,820 & 8.6$\times$\\
+5 KiB & 5,201 & 8,192 & 8,208 & 12,916 & 2.5$\times$\\
+10 KiB & 10,321 & 12,288 & 12,304 & 17,012 & 1.7$\times$\\
+100 KiB & 102,481 & 114,688 & 114,704 & 119,412 & 1.2$\times$\\
+1 MiB & 1,048,657 & 1,064,960 & 1,064,976 & 1,069,684 & 1.0$\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:size} gives exact sizes, checked against the known-answer vector of Appendix~B. The fixed overhead of 4,724 bytes is dominated by the signature, so CSVS suits a moderate number of substantial documents and is ill-suited to high-volume streams of tiny messages, where the fixed overhead dominates by more than an order of magnitude. A 5~KB vulnerability report yields a 12,916-byte artifact.
+
+\subsection{Padding and Metadata Leakage}\label{sec:padding}
+
+The exact payload length is encrypted inside $C$, but the ciphertext length reveals the quantized size class. Size classes are multiples of 4~KiB up to 100~KiB, then multiples of 16~KiB. With 4~KiB blocks a 1~KB and a 3~KB report both produce a 4~KB body; a 5~KB report produces 8~KB.
+
+\paragraph{Comparison with PADM\'E.} Our fixed-block quantization is not leakage-optimal. PADM\'E~\cite{purbs} pads to a length with a bounded mantissa, leaking $O(\log\log M)$ bits with at most $\sim$12\% overhead, whereas fixed 4~KiB blocks leak the number of blocks, $\lceil M/4096\rceil$, and add up to 4~KiB of padding to small payloads: 3,815 bytes for a 200-byte payload, about 19 times the payload. The 44$\times$ expansion at that size in Table~\ref{tab:size} is mostly the fixed post-quantum overhead; padding is less than half of the added bytes (3,815 of 8,620). Fixed blocks are simpler to specify and audit and match the coarse size distribution of the documents CSVS targets; PADM\'E is preferable when payload sizes span many orders of magnitude. A deployment needing maximal size privacy pads all payloads to a single fixed maximum. Timing and traffic metadata remain out of scope and need orthogonal mitigations.
+
+\subsection{Attack Simulation}\label{sec:attacks}
+
+The implementation includes an adversarial harness (\texttt{EvilPlatform}, a forking record operator, and a set of deviating authorities and submitters, on a simulated clock) that performs the deviations of Section~\ref{sec:threat} and records what the independent monitor and the judge (Section~\ref{sec:judge}) conclude. Each row's outcome is computed, not asserted: the harness is a test that fails if any attack is not caught as claimed, and \texttt{csvs-seal attack-demo} prints Table~\ref{tab:attacks} from a live run. We separate ``detected'' from ``correctly attributed''. A negative control in the test suite removes the key-confirmation check and confirms that the re-wrapping attack of Remark~\ref{rem:strong} then recovers the victim's report.
+
+\begin{table}[t]
+\centering\small
+\caption{Attack simulation, as printed by \texttt{csvs-seal attack-demo}. ``Confined'' means the attack yields nothing (or, for key substitution against a submitter that does not pin, costs confidentiality as Proposition~\ref{prop:keysub} concedes); ``detected'' rows name the verdict of the monitor or the judge.}\label{tab:attacks}
+\begin{tabular}{lll}
+\toprule
+Attack & Outcome & Attributed to\\
+\midrule
+Honest run (baseline) & opens & ---\\
+Read payload before disclosure & confined & --- (Backend Blindness)\\
+Authority key substitution & detected & infrastructure\\
+Corrupt ciphertext body $C$ & detected & infrastructure\\
+Corrupt KEM ciphertext & detected & infrastructure\\
+Fabricate artifact as submitter & detected & infrastructure\\
+Suppress artifact + rewrite log & detected & infrastructure\\
+Backdate by log reordering & detected & infrastructure\\
+Refuse a report at intake & confined & --- (direct filing)\\
+Receipt, then withhold from authority & detected & infrastructure\\
+Re-wrap a victim's KEM ciphertext & confined & --- (key confirmation)\\
+Fork the public record & confined & --- (witness quorum)\\
+Authority false rejection (coins kept) & detected & authority\\
+Authority false rejection (no coins) & detected & submitter or authority\\
+Authority false AEAD rejection & detected & authority\\
+Authority equivocation & detected & authority\\
+Authority stays silent past the date & detected & authority\\
+Authority opens late & detected & authority\\
+Authority moves the date alone & detected & authority\\
+Authority falsely reports it missing & detected & authority\\
+Submitter seals a malformed artifact & detected & submitter\\
+Submitter false dispute & detected & submitter\\
+Forged coins to frame a submitter & detected & submitter or authority\\
+Submitter demands immediate opening & confined & --- (minimum embargo)\\
+Stockpile a timestamped report & confined & --- (filing window)\\
+Submitter forks its chain & detected & submitter\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Every deviation in Table~\ref{tab:attacks} is attributed, to a single party or to the pair Theorem~\ref{thm:acc} predicts, or yields nothing. Corrupting $C$ is charged to the infrastructure from its own receipt, because $C$ is under the submitter's signature. Refusing a report gains nothing, because it is filed directly. The one attack no protocol-internal mechanism stops is authority key substitution: the harness confirms that it succeeds against a submitter that does not pin $\fp(\pkauth)$ (Proposition~\ref{prop:keysub}), and the monitor attributes it from the platform's signed served manifest the moment it compares the served key against the pin.
+
+\paragraph{Exhaustive combinations.} A table of attacks, one at a time, does not show what happens when several parties deviate at once, which is where a judge is most likely to blame the wrong one. \texttt{csvs-seal matrix} therefore runs every combination of 7 submitter, 8 platform, and 13 authority behaviors, honest and deviating, under the tightest valid policy and with a stranger posting forged evidence in each: 728 runs. In each it checks that a nonempty verdict names a party that deviated, that a verdict exists once the deadline has passed, and that an all-honest run blames no one. All 728 pass, with 703 individual verdicts, 13 joint ones, all of them unrefuted $\KC$ rejections, and 12 correct openings. Three negative controls undo one rule at a time: accepting unsigned coins, taking $\taupub$ without the minimum embargo, or allowing $\Wmin=2\Wsrv$ makes a run report an honest party blamed. This tests the judge's code against Theorem~\ref{thm:acc} over the behaviors listed; it is not a proof.
+
+\section{Case Studies}\label{sec:cases}
+
+Each case names its authority and says when the authority must read, because that decides what CSVS can promise. Where the authority can wait until the publication event, CSVS keeps the payload sealed from everyone until then. Where it must read on arrival, CSVS keeps the payload from the infrastructure only, and its value lies in custody, priority, and accountable statements.
+
+\subsection{Coordinated Disclosure and Bug-Bounty Priority}\label{sec:cvd}
+
+This is the running example and the one the reference implementation realizes (Section~\ref{sec:impl}). Consider a researcher $R$ who finds a critical bug in a widely deployed framework and reports it through a bug-bounty platform.
+
+\paragraph{Who is the authority, and when it reads.} The authority is the program (the vendor or its VDP team), not the platform. The program publishes $\pkauth$ out of band (its own signed domain, or a key-transparency log) and holds $\skauth$. The platform is the untrusted infrastructure: it stores artifacts, runs ingestion checks, and maintains the log, but it never holds a decryption key. The program must read each report as soon as it arrives---to triage, reproduce, and fix---so the private opening happens at receipt, and $\taupub$ is the coordinated disclosure date, which the researcher signs and the program's minimum embargo bounds from below. CSVS therefore does not keep a report from the program. It keeps the report from the platform, and it makes custody, priority, and the program's statements verifiable.
+
+\paragraph{Who triages.} Many platforms triage reports on behalf of their customers. A blind platform cannot: triage requires reading. A CSVS deployment must place triage in the authority's trust domain---the program's own team, or a triage service that holds the decryption capability on the program's behalf and is separated from the platform's storage and operations. This relocates the insider risk; it does not remove it. Whoever triages can read.
+
+The 2022 incident~\cite{h1incident} illustrates the limit. The employee's role was triage, so under CSVS with delegated triage the same person would have held the decryption capability, and CSVS would not have prevented the reads. What CSVS changes in that scenario is narrower but real. Platform staff without a triage role, database and backup access, and a breach of the platform no longer expose reports. And the researcher's filed artifact establishes, against the insider's later re-submission of the same findings, who reported first. Detecting a key holder who reads is outside CSVS (Section~\ref{sec:trust}); decrypting through an HSM or a threshold service that logs each opening is an operational control that complements it.
+
+\paragraph{Workflow.} $R$ seals the report (fields: title, asset, weakness, severity, details) to the program's key, with the publication date it proposes, obtains an RFC~3161 timestamp on $\Hart$, submits it to the platform, and files the receipt in the public record. If the platform refuses, $R$ files the artifact itself. A report body of $\approx$5~KB gives an artifact of 12,916 bytes (Table~\ref{tab:size}). The program watches the record, opens the report privately on arrival, and publishes signed statements as it decides (for example $\DUPLICATE$). If the fix needs longer, both sides sign an extension. By the deadline the program publishes $\OPEN$; anyone then verifies that $R$ authored the report, that it was unmodified, and that it pre-dated the timestamp.
+
+\paragraph{Priority and duplicates.} The most common high-stakes dispute in bug bounties is not content tampering but priority: two researchers report overlapping issues and the program pays only the first, so ``who reported first'' is decided by the very party with an incentive about the answer. Under CSVS, priority is fixed by the timestamp on $\Hart$. Because $R$ obtains it before the platform sees the artifact, the platform cannot delay it. Because it counts only if the artifact is filed within $\Wfile$, $R$ cannot stockpile dated reports and produce one when a competitor appears. That is the rule's cost as well: a researcher who wants a priority date must deliver the report.
+
+Priority is not duplication. A partial opening (Section~\ref{sec:commit}) of the asset and weakness fields proves that a report in that category existed at time $t$, while the details stay sealed. It does not prove that two reports describe the same vulnerability: two reports can share an asset and a CWE and be different bugs. Deciding duplication remains the program's judgment, and a partial opening should be presented as evidence of timing, not as proof of duplication. What CSVS adds is that the judgment becomes auditable. A $\DUPLICATE$ statement names the earlier $\Hart$ and is dated by the record when made, and at the deadline both reports are opened, so the later researcher---and anyone else---can compare them.
+
+\paragraph{What CSVS removes, precisely.} On a plaintext platform, the operator can read, modify, delay, or suppress reports, and a breach exposes all of them. CSVS removes the platform's ability to read (Backend Blindness), makes modification and suppression detectable and attributable (Proposition~\ref{prop:attr}, Theorems~\ref{thm:acc} and~\ref{thm:temporal}), takes priority out of the platform's hands, and turns a breach of the platform into a breach of opaque blobs. It does not protect a report from the program or its triagers, and it cannot make the program publish. What it changes is what follows if the program sits on the report: the date is in the evidence, the program cannot plead that the date has not come or that the report never reached it, and the judge names it, individually, from public data.
+
+\subsection{Sealed Procurement and Public Tenders}\label{sec:procurement}
+
+Sealed-bid procurement is the paper analogue: bids are sealed, held by a custodian, and opened at a public ceremony. The custodian is trusted not to open early, not to lose bids, and not to admit late ones. This is the case where ``confidential until an event'' fits most naturally, because no one needs to read a bid before the ceremony. CSVS does not, however, eliminate the early-opening trust; it relocates it from the custodian to the disclosure authority. A single CSVS authority can open any bid the moment it arrives, exactly as a dishonest custodian can steam open an envelope.
+
+For procurement, therefore, a single authority is the wrong configuration. The honest options are a threshold authority ($t$-of-$n$ independent openers, so no coalition below $t$ can open early) or timelock (tlock~\cite{tlock}) keyed to the public opening time, so that no party can open before it. CSVS would then contribute what those schemes lack: attributable integrity and a verifiable submission order, so losing bidders can confirm that every bid opened is the bid submitted, that none was added after the deadline, and that none was suppressed. Blinding is essential here, since bid amounts are drawn from a small enumerable space (Section~\ref{sec:commit}). This paper specifies and proves only the single-authority configuration; the threshold and timelock configurations are sketched in Section~\ref{sec:rotation} and are future work, so procurement is a target rather than a case this version supports.
+
+\subsection{Regulatory Filings and Research Integrity}
+
+Two lighter cases, with their authorities named:
+
+\paragraph{Regulatory filings.} The authority is the regulator (or an escrow agent named in the regulation). Organizations file in blinded form at the deadline; at the mandated disclosure time the regulator opens the filing, and auditors or courts verify it was not altered, backdated, or replaced. If the regulator is itself a party to potential disputes, the threshold configuration applies.
+
+\paragraph{Research pre-registration and priority.} The authority is a registry or a journal. Researchers seal a protocol or a result to establish priority; on publication the registry opens it and third parties verify pre-existence and integrity, without a central trusted registry having been able to read submissions in the interim. This is close to the commit--reveal already used informally for priority claims, with the suppression- and attribution-resistance CSVS adds.
+
+In every case the deployment checklist of Section~\ref{sec:deploy} applies, and the authority question---single, threshold, or timelock---is answered by whether the authority is plausibly a party to the dispute the system settles.
+
+\section{\texttt{csvs-seal}: A Practical Instantiation}\label{sec:impl}
+
+The protocol is only as convincing as a working system that a researcher can run. \texttt{csvs-seal} is an open-source implementation\footnote{\url{https://github.com/juanrodriguezmonti/csvs}; MIT license.} of the protocol of this paper, specialized to the coordinated-disclosure case study (Section~\ref{sec:cvd}). It is a reference, not a hardened product: the cryptography uses vetted library primitives (ML-KEM-768, ML-DSA-65, AES-256-GCM, SHA3-256 via \texttt{cryptography} over OpenSSL~4) except for the deterministic ML-KEM encapsulation, which is pure Python and not constant-time, and the composition has not been audited. Its one third-party runtime dependency is \texttt{cryptography}, and it runs fully offline, which is a deliberate design goal: a live demonstration at a conference must not depend on the venue network, and an air-gapped authority is a realistic deployment.
+
+\subsection{Architecture}
+
+Five roles map to the algorithm syntax of Section~\ref{sec:syntax}:
+\begin{description}[leftmargin=1.5em,style=nextline]
+\item[Researcher (submitter)] seals reports, time-stamps them, files receipts or artifacts in the record, and signs dispute notices, extensions, and refutations.
+\item[Program (authority)] publishes a key manifest with its policy, watches the public record, opens reports, and issues signed statements ($\OPEN$, partial $\OPEN$, $\REJECT$, $\RELEASE$, $\DUPLICATE$, $\MISSING$).
+\item[Platform (infrastructure)] a blind service that stores opaque artifacts, runs $\alg{Ingest}$, appends a log entry for $\Hart$ to an append-only log, and returns signed receipts, log heads, and proofs. It holds no decryption key. It answers $\MISSING$ complaints in the record.
+\item[Public record and witnesses] an append-only log with an untrusted operator, and witnesses that each keep one head and cosign its extensions.
+\item[Monitor (anyone)] an independent verifier that trusts nothing the platform says beyond what it can recompute, and runs the judge.
+\end{description}
+The modules follow the paper's sections: canonical encoding and domain separation; RFC~9162 Merkle trees over SHA3-256 with inclusion and consistency proofs; field-level blinded commitments with partial openings; the deterministic ML-KEM-768 encapsulation; the HPKE base-mode key schedule with associated data and secret export; artifact generation, ingestion, decryption, and verification; statements, receipts, and log heads; the public record, its witnesses, and the view a verifier derives from them; the duties of an honest authority and platform; the judge; the blind platform with an HTTP front end, a client, and the monitor; an RFC~3161 request builder, token verifier, and local time-stamp authority; and the attack harness, behavior matrix, demonstration, benchmarks, and known-answer vector. Every file the tool writes is a length-prefixed container whose first field is the label \texttt{CSVS-v6/file/}\emph{kind}, so \texttt{csvs-seal inspect} describes any of them.
+
+\subsection{The Blind Platform API}
+
+The platform is an HTTP service whose correctness never depends on its honesty. Its interface is deliberately minimal:
+\begin{Verbatim}[fontsize=\footnotesize,frame=single]
+GET  /programs/<id>/manifest      -> served manifest (signed by the platform)
+POST /programs/<id>/submit        -> enc(artifact, vk_sub); returns receipt, head, proof
+POST /programs/<id>/statement     -> an authority statement (OPEN/REJECT/...)
+GET  /artifacts/<H_art>           -> enc(artifact, vk_sub, receipt)
+GET  /statements/<H_art>          -> the statements posted for an artifact
+GET  /checkpoint[?size=N]         -> signed log head (size, Merkle root)
+GET  /entries?start=A&end=B       -> log entries, so a monitor can recompute the head
+GET  /inclusion?index=I&size=N    -> Merkle inclusion proof
+GET  /consistency?first=A&second=B -> Merkle consistency proof
+\end{Verbatim}
+On submit, the platform runs the public checks of Section~\ref{sec:ingest} against the program's manifest and context, appends the entry, signs a new head, and returns a receipt binding $\Hart$ to a log index and head, with an inclusion proof. The manifest endpoint returns the authority manifest signed by the platform itself (a ``served manifest''), so that serving a substituted key (Proposition~\ref{prop:keysub}) is a signed, attributable act rather than a deniable one. The statement endpoint is a convenience for distribution; a statement counts as published when it is in the public record, so the platform cannot suppress it by dropping the request. The record has an interface of its own, smaller still: post an entry, fetch the entries and heads, ask for a fresh head. A witness has one operation, which cosigns a head given a consistency proof. The monitor recomputes the log head from the served entries, checks consistency between every pair of heads it has observed and every receipt it holds, and runs $\alg{Ingest}$ on every logged artifact; an honest platform logs nothing else.
+
+\subsection{The Workflow, End to End}
+
+The lifecycle is a handful of commands; trust is pinned once, out of band. The listing below is the sequence our end-to-end check runs, with addresses replaced by placeholders.
+\begin{Verbatim}[fontsize=\footnotesize,frame=single]
+# the public record: witnesses run by different parties, and a pinned configuration
+csvs-seal keygen --role witness -o w1.key                   # likewise w2, w3, w4
+csvs-seal witness-serve --key w1.key --origin record.example/csvs --state w1.state
+csvs-seal record-config --origin record.example/csvs --quorum 3 \
+  --witness w1.key.pub --witness w2.key.pub --witness w3.key.pub \
+  --witness w4.key.pub -o record.cfg
+csvs-seal record-serve --record-config record.cfg --state record.state \
+  --witness <URL 1> --witness <URL 2> --witness <URL 3> --witness <URL 4>
+
+# below, $R stands for: --record <record URL> --record-config record.cfg
+# program: key and policy in days, manifest, and the one pin to distribute out of band
+csvs-seal authority-keygen --record-config record.cfg \
+  --min-embargo 30 --service 7 --filing 1 -o acme.key
+csvs-seal manifest --key acme.key --program acme -o acme.manifest --pin acme.pin
+
+# platform: a signing key and the blind service, which also answers MISSING complaints
+csvs-seal keygen --role infrastructure -o platform.key
+csvs-seal serve --key platform.key --program acme --manifest acme.manifest \
+  --context acme.example/bugbounty --state platform-state $R
+
+# researcher: seal with a publication date; submit = timestamp, send, file in the record
+csvs-seal keygen -o me.key
+csvs-seal seal --key me.key --manifest acme.manifest --pin acme.pin \
+  --context acme.example/bugbounty --publish-on 2027-04-01 \
+  --field title="IDOR in /api/invoices" --field asset=api.acme.example \
+  --field weakness=CWE-639 --field details="..." \
+  -o report.csvs --bundle report.bundle
+csvs-seal submit --artifact report.csvs --key me.key --program acme \
+  --url <platform URL> --timestamp --tsa <TSA URL> $R -o report.receipt
+
+# program: collect filings, report missing ones, open privately, publish by the deadline
+csvs-seal watch --key acme.key --url <platform URL> --program acme \
+  --platform-pub platform.key.pub --context acme.example/bugbounty --out inbox $R
+csvs-seal open --key acme.key --artifact inbox/<H_art>.csvs \
+  --sub-pub inbox/<H_art>.pub -o report.open
+csvs-seal publish --statement report.open $R
+
+# anyone, at any time: the judge reads the dates itself
+csvs-seal judge --artifact report.csvs --url <platform URL> --manifest acme.manifest \
+  --pin acme.pin --platform-pub platform.key.pub --context acme.example/bugbounty $R
+\end{Verbatim}
+\texttt{submit} files the receipt, or the artifact itself if the platform does not accept it. \texttt{extend-sign}, run once by each side, and \texttt{extend} publish a later date. If the program claims the artifact ``did not decrypt'' when it did, the researcher runs \texttt{dispute} immediately and \texttt{refute} at the deadline; the judge then attributes the false rejection to the authority (Section~\ref{sec:judge}). Because released coins disclose the report, \texttt{refute} publishes them only when told to with \texttt{-{}-disclose}, and otherwise writes a file for an arbiter (Section~\ref{sec:disputes}).
+
+\subsection{Timestamps and Witnesses}
+
+\texttt{csvs-seal} dates $\Hart$ with RFC~3161 time stamps over SHA-256 of $\Hart$. It includes a request builder and client, a token verifier that checks the CMS signature, the ESS signing-certificate attribute, the time-stamping key usage, and the chain to a pinned root, and a local time-stamp authority with its own two-certificate PKI. Tokens from the local authority verify under the standard \texttt{openssl ts -verify}, and conversely the verifier accepts tokens issued by \texttt{openssl ts}; the test suite checks both directions. The local authority is a demonstration convenience and not a trust anchor: a deployment pins a public authority's root and distributes it out of band, exactly as it pins $\fp(\pkauth)$. The record and its witnesses follow Section~\ref{sec:record} and speak their own small HTTP interface, not the C2SP witness protocol~\cite{c2spcosig} or Rekor's; interoperating with existing witness networks is an engineering step this version does not take. Witnesses only deserve the name when different organizations run them: starting all of them on one machine, as the demonstration does, shows the mechanism and proves nothing.
+
+\subsection{Adversarial Mode and the Live Demo}
+
+The harness of Section~\ref{sec:attacks} drives three commands:
+\begin{Verbatim}[fontsize=\small,frame=single]
+csvs-seal demo          # the full coordinated-disclosure story, offline
+csvs-seal attack-demo   # every attack, with the table computed live
+csvs-seal matrix        # every combination of behaviors, with fairness checked
+\end{Verbatim}
+\texttt{demo} starts a blind platform, a public record with four witnesses on a simulated clock, and a local time-stamp authority; seals and files a report; shows the platform failing to read it; and lets the program open it and publish on time, 90 simulated days later. It then has the platform refuse a second report, which the researcher files directly and the program ignores, and shows the judge naming the program from public data once the date has passed. Finally it catches the platform flipping one byte of the stored ciphertext. \texttt{attack-demo} is the executable form of Table~\ref{tab:attacks}: it exits with an error if any outcome differs from the table, so a regression that broke attribution fails the demonstration instead of printing a reassuring table.
+
+\subsection{Testing}
+
+The test suite checks the known-answer vector of Appendix~B against a stored copy; the deterministic ML-KEM encapsulation against native decapsulation and, when installed, against the independent \texttt{kyber-py} implementation; strict decoding; Merkle inclusion and consistency proofs for every size up to~33; commitment binding and partial openings; round trips across size-class boundaries in both encapsulation modes; each typed $\alg{Ingest}$ and $\alg{Reveal}$ error; that the date and the policy are under the signature and the pin; pending verdicts, extensions, arbitration, and forged receipts and statements; the record's dates, their resistance to one wild witness clock, the refusal of witnesses to cosign a rewrite, and quorum enforcement; the HTTP platform, record, and witnesses, with persistence across restarts; RFC~3161 interoperability with \texttt{openssl ts} in both directions; the full attack table and behavior matrix; and the negative controls on key confirmation, signed coins, the minimum embargo, and the third service window.
+
+\section{Deployment Implications and Limitations}\label{sec:deploy}
+
+\subsection{The Cost of a Blind Backend}
+
+Backend Blindness is not free, and its cost is functional rather than computational. An infrastructure that cannot read its own contents cannot search or index submissions; cannot deduplicate them on content (in disclosure, ``has this been reported already?'' is unanswerable by the platform); cannot triage, filter spam or abuse on content, moderate, compute content analytics, or perform partial disclosure of its own accord. Support workflows degrade accordingly, and loss of $\skauth$ renders all artifacts permanently unrecoverable.
+
+A blind backend can still validate structure. The $\alg{Ingest}$ checks of Section~\ref{sec:ingest} (signature, fingerprints, context, size class, $\Hct$ binding) are all public and let the platform reject malformed or misdirected artifacts at intake without reading anything, and identical artifacts can be deduplicated on $\Hart$. What is lost is semantic server-side processing, and that is the cost a deployment must accept explicitly rather than discover.
+
+\subsection{Deployment Criteria}
+
+CSVS is appropriate when most of the following hold: confidentiality has a defined expiry (if permanent, use ordinary encryption; if immediate, a transparency log); the content or timing of submissions is likely to be disputed; the operator has an incentive to alter, delay, or suppress; third parties must verify without trusting any participant; the authority's public key can be distributed out of band (necessary, by Proposition~\ref{prop:keysub}); and either the authority can wait until the publication event to read, or reading on arrival by the authority alone is acceptable, as in coordinated disclosure. If the authority is plausibly a party to the dispute, use a threshold authority or timelock rather than a single opener (Section~\ref{sec:procurement}).
+
+\subsection{Integration}
+
+Adoption need not be wholesale. A platform may offer blinded submission beside its existing plaintext form, needing only a submitter-side library, an out-of-band published key, and access to a public record; the backend change is minimal, since it stores opaque blobs and runs public checks. The reference implementation's HTTP API (Section~\ref{sec:impl}) is intended as this drop-in. Where the platform triages today, the triage function must move to the authority's side (Section~\ref{sec:cvd}).
+
+\subsection{Key Compromise, Rotation, and Erasure}\label{sec:rotation}
+
+If $\skauth$ is compromised, all artifacts encrypted to $\pkauth$ are retroactively exposed. Mitigations:
+\begin{itemize}
+\item \emph{Epoch rotation.} The authority rotates $(\skauth,\pkauth)$ per epoch and erases expired secrets; submitters encrypt to the current epoch key. The rotation schedule is published as a signed epoch manifest in the public record so a verifier can determine which key was current at submission without trusting the infrastructure. Submitter chains continue across rotations (Section~\ref{sec:temporal}).
+\item \emph{Threshold decryption.} Distributing $\skauth$ across $n$ authorities in a $t$-of-$n$ scheme removes the single point of compromise (and of early opening). Lattice-KEM threshold constructions are less mature than classical ones; a practical alternative is to apply secret sharing at the payload-key layer, or encapsulate independently to $n$ authority keys and share a wrapping key, rather than thresholding the KEM decapsulation itself. Doing so changes the key-confirmation and release logic of Sections~\ref{sec:decrypt} and~\ref{sec:judge}, which would have to be specified and proved per share; this paper does neither.
+\item \emph{Timelock.} For time-based disclosure, tlock~\cite{tlock} against a threshold beacon removes the authority from the opening path entirely.
+\end{itemize}
+
+\paragraph{Crypto-shredding and data protection.} Crypto-shredding here operates at the epoch-key level, not per artifact: destroying an epoch key renders every artifact of that epoch unrecoverable, so it is usable for erasure only once an epoch's artifacts have all been disclosed or are all to be erased together. Whether a published digest is personal data is a contested legal question, not a cryptographic fact: the transcript contains $\fp(\pksub)$, which identifies the submitter, and regulators have taken the position that hashes and commitments derived from personal data can themselves be personal data (e.g.\ the EDPB's draft guidelines on blockchain and personal data~\cite{edpb}). The accurate claim is that crypto-shredding may facilitate compliance with erasure obligations by making payloads unrecoverable, while the on-chain or logged commitments and fingerprints may still be in scope; deployments should obtain their own legal review.
+
+\subsection{Quantum Security}\label{sec:pq}
+
+\paragraph{What is post-quantum.} Confidentiality rests on ML-KEM-768, and the signatures of submitters, the infrastructure, and the authority on ML-DSA-65. The relevant threat to confidentiality is harvest-now-decrypt-later, whose severity depends on the disclosure horizon, not the primitive. For a 90-day embargo, quantum resistance is nearly irrelevant; for records sealed for a decade, an adversary need only store ciphertexts and wait, and selecting a post-quantum KEM at design time costs little while retrofitting one requires re-encrypting the corpus (and exfiltrated material cannot be re-encrypted at all).
+
+\paragraph{What is not.} Time evidence is only as durable as the algorithms that sign it. The public record of Section~\ref{sec:record} is dated by ML-DSA-65 cosignatures and is not at issue. RFC~3161 tokens and third-party log checkpoints are today commonly signed with classical algorithms, which a cryptographically relevant quantum computer would let an adversary forge, backdating a report. For artifacts whose timing must remain provable beyond the expected lifetime of those algorithms, a deployment renews its time evidence before they weaken---the Evidence Record Syntax of RFC~4998~\cite{rfc4998} specifies exactly this---or anchors additionally to a substrate whose integrity rests on hashing rather than signatures, such as OpenTimestamps. The channels through which $\fp(\pkauth)$ is distributed (HTTPS, DNSSEC, signed mail) are also classically authenticated in most deployments; forging those requires the quantum computer at the time of distribution, not later. The accurate short description is therefore: post-quantum confidentiality and signatures, with time evidence before filing only as durable as the time-stamp authority's algorithm.
+
+\paragraph{Why ML-KEM-768 alone.} Deployments wanting defense in depth against a flaw in a single lattice assumption should use a KEM that combines ML-KEM-768 with X25519; X-Wing~\cite{xwing} is the concrete instantiation, and HPKE with an X-Wing KEM slots into our construction without other changes, since key derivation already goes through the HPKE key schedule. We specify ML-KEM-768 alone as suite~1 because validated FIPS~203 modules are available for it and the running case study's horizon is months, not decades. This version specifies and tests only suite~1; records sealed for long horizons are the natural use of an X-Wing suite.
+
+\subsection{Scalability}
+
+For high-volume deployments, the platform publishes a Merkle root over recent transcript hashes periodically; verifiers check inclusion proofs ($O(\log n)$) rather than the full chain ($O(n)$), at the cost of a batching delay. The reference implementation already structures its log this way (RFC~9162 inclusion and consistency proofs over SHA3-256).
+
+\subsection{What CSVS Does Not Do}
+
+For a reader deciding whether to deploy, the limits stated across this paper are:
+\begin{itemize}
+\item It cannot prevent substitution of the authority's public key; it can only record it (Proposition~\ref{prop:keysub}).
+\item It cannot detect a key holder who reads before the publication event or leaks what it read (Section~\ref{sec:trust}).
+\item In coordinated disclosure it protects reports from the platform, not from the vendor or whoever triages for it (Section~\ref{sec:cvd}).
+\item It does not decide content-level questions---duplicates, severity, bounty amounts---though it makes them auditable after the fact.
+\item It resolves one kind of dispute only to a pair of parties: a $\KC$ rejection of an artifact whose submitter releases no coins (Theorem~\ref{thm:acc}).
+\item It cannot judge without the public record. If a quorum of witnesses is corrupt, dates and absences can be forged; if the operator refuses an honest party's entries, that party can be blamed for silence (Section~\ref{sec:record}). Confidentiality is unaffected in both cases.
+\item It cannot make anyone act. It attributes a refusal or a silence; it does not cure it.
+\item It publishes metadata: how many artifacts are filed with a program, when, under which submitter keys, and their requested publication dates.
+\item It does not solve spam in the record. Anyone may file, and an operator that limits entries per key or by size trades against the liveness assumption (L).
+\item It does not hide timing or traffic metadata, and it hides payload size only up to a size class.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+
+CSVS shows that high-stakes processes can rely on cryptographic evidence instead of institutional trust in operational infrastructure, depending only on a disclosure authority trusted for confidentiality, on authentic distribution of that authority's public key, and, for accountability, on a quorum of witnesses. The organizing property, Backend Blindness, is a system-level indistinguishability guarantee against an infrastructure that registers its own keys and sees every statement the authority publishes: it learns nothing about payload content beyond a quantized size class. The guarantee is enforced by public-key encryption with key confirmation and blinded commitments, and proved from standard assumptions without a random oracle. Attribution is treated as accountability: a public judge that is fair and complete, that reads its dates from a witnessed record instead of taking anyone's word for them, that names an authority which stays silent, and that never asks an honest submitter to publish an embargoed report to clear its name.
+
+Future work includes: threshold and timelock authorities as first-class configurations with attributable per-share openings, which sealed procurement requires; a zero-knowledge refutation of a false $\KC$ rejection, which would allow a public verdict before the publication event; a judge over the union of several records, and interoperation with deployed witness networks; richer temporal guarantees via VDF or beacon integration for absolute bounds without a TSA; formal treatment of metadata leakage under a network adversary; a machine-checked proof of the judge's accountability, for instance in Tamarin following K\"unnemann et al.~\cite{keb19}; and larger deployments with real user studies, beginning with the bug-bounty priority workflow of Section~\ref{sec:cvd}.
+
+\appendix
+\section{Security Proofs}\label{app:proofs}
+
+Throughout, an artifact's \emph{components} are $(T,\mathit{ct},C)$; the signature is over $\Hart$, which by the strict encoding and collision resistance determines them. ``Names the honest submitter'' means that the transcript carries $\fp(\pksub)$.
+
+\subsection*{Proof of Theorem~\ref{thm:bb} (Backend Blindness)}
+
+Fix $b\in\{0,1\}$. We move from the real experiment $\mathrm{BB}_{\Pi,b}$ to a game that does not depend on $b$, and bound each step.
+
+\paragraph{Game $G^0_b$.} The real experiment with bit $b$.
+
+\paragraph{Game $G^1_b$ (no forgeries, no collisions).} As $G^0_b$, but the game outputs~0 if (i) $\mathcal{A}$ submits to $\mathcal{R}$ an artifact that passes $\alg{Ingest}$ while naming the honest submitter, whose digest the challenger never signed; (ii) two distinct inputs to SHA3-256 evaluated in the game collide; or (iii) two honest encapsulations produce the same KEM ciphertext, or one fails to decapsulate to its encapsulated secret. A reduction $\mathcal{B}_5$ that holds $\skauth$ and uses its signing oracle (context \lab{artifact}) for the submitter turns (i) into an EUF-CMA forgery; $\mathcal{B}_6$ outputs the collision in (ii); (iii) has probability at most $\varepsilon_{\mathrm{coll}}$. Hence $|\Pr[G^0_b\Rightarrow1]-\Pr[G^1_b\Rightarrow1]|\le\Adv^{\mathrm{EUF\textnormal{-}CMA}}(\mathcal{B}_5)+\Adv^{\mathrm{CR}}(\mathcal{B}_6)+\varepsilon_{\mathrm{coll}}$.
+
+\emph{Claim 1.} In $G^1_b$, every $\mathcal{R}$ query on an artifact that names the honest submitter and passes $\alg{Ingest}$ carries the components of an artifact the challenger produced, and differs from it at most in the signature. Indeed its digest was signed by the challenger by (i), and equal digests mean equal components by (ii). If that artifact was a recorded challenge, $\mathcal{R}$ returns $\bot$; otherwise it was a query with $P_0=P_1$, whose statement does not depend on $b$. An adversarial key whose fingerprint equals $\fp(\pksub)$ is a collision, excluded by (ii).
+
+\paragraph{Hybrids $G_{b,h}$, $h=0,\dots,q_S$.} $G_{b,h}$ is $G^1_b$ except that every recorded challenge among the first $h$ challenge queries is answered \emph{ideally}:
+\begin{itemize}
+\item[(I1)] its KEM shared secret is replaced by an independent uniform $\tilde{\shs}_j$, both in the challenge and whenever $\mathcal{R}$ decapsulates $\mathit{ct}_j$;
+\item[(I2)] the HPKE key, base nonce, and exporter secret derived from $\tilde{\shs}_j$ are replaced by independent uniform values, and the export function by an independent random function $F_j$;
+\item[(I3)] $\mathcal{R}$ answers $\KC$, releasing nothing, to every query whose KEM ciphertext is $\mathit{ct}_j$ and whose core transcript hash differs from $\Hcore^{(j)}$;
+\item[(I4)] the challenge's AEAD encrypts $0^{|M_{\mathrm{pad}}|}$;
+\item[(I5)] its commitment is computed ideally. Let $D$ be the set of field indices on which $P_0$ and $P_1$ differ if they have the same number of fields. Then the salts $r_{j,0},\dots,r_{j,k}$ are independent and uniform, the leaves in $D$ are replaced by independent uniform values, and $\Hcommit$ is computed from the result. If the numbers of fields differ, $\Hcommit$ is itself an independent uniform value.
+\end{itemize}
+$G_{b,0}=G^1_b$. In $G_{b,q_S}$ every recorded challenge is independent of $b$: its body encrypts zeros, and its transcript holds an $\Hcommit$ that depends only on uniform values and on fields common to $P_0$ and $P_1$, the hash of a KEM ciphertext that does not depend on the payload, the tag $F_j(\Hcore^{(j)})$, and public or adversarially chosen fields. A partial opening returned by $\mathcal{P}$ covers indices outside $D$; it reveals common fields, uniform salts, and hashes of leaves that are uniform or common, so it does not depend on $b$ either. Its treatment by $\mathcal{R}$ is independent of $b$ too: queries on its digest are refused; queries reusing $\mathit{ct}_j$ under another core hash receive $\KC$ by (I3); and a query reusing $\mathit{ct}_j$ under the same core hash has, by (ii), the same core transcript, which names the honest submitter, so by Claim~1 it is the challenge itself and is refused. Hence $\Pr[G_{0,q_S}\Rightarrow1]=\Pr[G_{1,q_S}\Rightarrow1]$.
+
+It remains to bound $|\Pr[G_{b,h-1}\Rightarrow1]-\Pr[G_{b,h}\Rightarrow1]|$ by $\varepsilon_{\mathrm{ch}}$ (it is~0 if query $h$ has $P_0=P_1$). We apply (I1)--(I5) to challenge $h$ in turn.
+
+\emph{Step 1 (I1): IND-CCA.} $\mathcal{B}_1$ receives $\mathit{ek}$, an IND-CCA challenge $(\mathit{ct}^\ast,k^\ast)$, and a decapsulation oracle for ciphertexts other than $\mathit{ct}^\ast$. It generates the authority's signature key and the submitter's keys and sets $\pkauth=(\mathit{ek},\mathit{vk},\pol)$. Challenges $j<h$ it answers ideally, encapsulating to $\mathit{ek}$ itself and sampling $\tilde{\shs}_j$; challenges $j>h$ and queries with $P_0=P_1$ it answers honestly, keeping $\shs_j$; for challenge $h$ it uses $\mathit{ct}^\ast$ with shared secret $k^\ast$. On $\mathcal{R}(A',\mathit{pk}')$ it runs $\alg{Ingest}$, then obtains the shared secret for $\mathit{ct}'$ as follows: the ideal rules for an ideal $\mathit{ct}_j$; the stored $\shs_j$ for a real one; $k^\ast$ for $\mathit{ct}^\ast$; the decapsulation oracle otherwise. It then completes $\alg{Stmt}$ and the release material, and it answers $\mathcal{P}$ from the salts it chose, signing with the authority's key. If $k^\ast$ is the real key this is $G_{b,h-1}$; if uniform, it is $G_{b,h-1}$ with (I1) applied to $h$. This is where IND-CCA, not IND-CPA, is needed: adversarial artifacts under the adversary's own keys must be answered.
+
+\emph{Step 2 (I2): PRF of HMAC-SHA256, three times.} With $\tilde{\shs}_h$ uniform, it is used only as the HMAC-SHA256 key of HPKE's $\mathsf{LabeledExtract}(\tilde{\shs}_h,\texttt{"secret"},\mathit{psk})$ at one fixed input; replacing that HMAC by a random function makes the extracted secret uniform. The key, base nonce, and exporter secret are single-block $\mathsf{LabeledExpand}$ outputs keyed by that secret at fixed inputs; a second PRF step makes them uniform. The export function is HMAC-SHA256 keyed by the exporter secret; a third PRF step replaces it by a random function $F_h$. HPKE's other key-schedule inputs (the PSK-identifier and info hashes) do not depend on $\tilde{\shs}_h$.
+
+\emph{Step 3 (I3): unpredictability of $F_h$.} $\mathcal{A}$ sees $F_h$ only at $\Hcore^{(h)}$, through the tag in the challenge transcript, and learns about other points only whether a submitted tag matched. A query reusing $\mathit{ct}_h$ under a core hash $\Hcore'\neq\Hcore^{(h)}$ passes key confirmation only if its tag equals $F_h(\Hcore')$, which happens for some query with probability at most $q_R/(2^{256}-q_R)\le q_R/2^{255}$. Answering $\KC$ to all such queries changes the view only in that event. After this step the challenge's AEAD key is used only to produce $C_h$: queries reusing $\mathit{ct}_h$ under the same core hash are, by Claim~1 and (ii), the challenge itself.
+
+\emph{Step 4 (I4): IND-CPA of AES-256-GCM.} The key and nonce of challenge $h$ are uniform and used for exactly one encryption. $\mathcal{B}_3$ computes $\Htr^{(h)}$ itself (simulating $F_h$) and obtains $C_h$ from its challenge oracle on $(M_{\mathrm{pad}},0^{|M_{\mathrm{pad}}|})$ with associated data $\Htr^{(h)}$; both have the length of the size class. It signs with $\sksub$, which it holds. It answers $\mathcal{P}$ itself, since it chose $r_h$. After this step no value that depends on $b$ or on $r_h$ appears in $C_h$.
+
+\emph{Step 5 (I5): PRF of HMAC-SHA3-256, at most $k+1$ times.} The salt $r_h$ now appears only in the commitment and in answers of $\mathcal{P}$, and in both only through $r_{h,0},\dots,r_{h,k}$. Replacing HMAC-SHA3-256 keyed by $r_h$ with a random function makes these independent and uniform. If $P_0$ and $P_1$ have the same number of fields, the set $D$ is fixed when the challenge is made, and $\mathcal{P}$ never reveals $r_{h,j}$ for $j\in D$, so each such $r_{h,j}$ is used only as the key of one leaf; $|D|\le k$ further PRF steps make those leaves uniform. No guess about which fields will be opened is needed, and leaves outside $D$ need no change because they are the same for both values of $b$. If the numbers of fields differ, $\mathcal{P}$ is never defined for this challenge, $r_{h,0}$ is used only as the key of $\Hcommit$, and one further PRF step makes $\Hcommit$ uniform. No random oracle is used.
+
+Summing the five steps gives $\varepsilon_{\mathrm{ch}}$. Summing over $h$, over both values of $b$, and adding the step to $G^1_b$ for each $b$ gives the bound of Theorem~\ref{thm:bb}.\qed
+
+\subsection*{Proof of Theorem~\ref{thm:integrity} (Integrity and authenticity)}
+
+Suppose $\mathcal{A}$ outputs $(A^\star,P^\star,r^\star)$ with $\alg{Verify}=1$ but $P^\star$ was never submitted. Verification recomputes $\Hcommit^\star$ from the opening and checks it against the committed value in $T^\star$, and checks $\sigma^\star$ over $\Hart^\star$ with context \lab{artifact}. If $T^\star$ equals some honestly signed $T_j$, then $P^\star\neq P_j$ yet both open the same commitment. By Remark~\ref{rem:prf}, equal commitments under the master salts $r^\star,r_j$ force equal $r_0$, then equal salts, equal roots, equal leaves, and equal fields, except through an HMAC-SHA3-256 collision, which with 32-byte keys is a SHA3-256 collision. If $T^\star$ differs from every signed transcript, then $\Hart^\star$ was never signed (or two digests collide), so $\sigma^\star$ is an EUF-CMA forgery under $\pksub$. The argument uses only the submitters' signatures, hence holds against a malicious authority.\qed
+
+\subsection*{Proof of Proposition~\ref{prop:attr} (Case analysis of rejections)}
+
+The receipt verifies under the pinned $\pkinf$, so by EUF-CMA the infrastructure signed it, and an infrastructure following the protocol receipts only artifacts that pass $\alg{Ingest}$ and keeps them. If the presented $A'$ fails $\alg{Ingest}$ or has another digest, the infrastructure deviated: case~1. Otherwise $T$, $C$, and $\mathit{ct}$ are those the submitter signed.
+
+For $e\in\{\AEADe,\PADe,\COMMITe\}$ with released $\shs$: an authority following the protocol rejects with these errors only after $\kc$ has confirmed under $\shs=\textnormal{Decaps}(\mathit{ct})$, and releases that $\shs$; a non-confirming $\shs$ is therefore the authority's deviation (case~3). If $\shs$ confirms, it equals the secret under which the submitter computed $\kc$, except through a SHA-256 collision in the HPKE key schedule (with 32-byte HMAC keys, two keys giving the same HMAC output at the same input collide SHA-256). Replaying steps 3--5 of Section~\ref{sec:decrypt} under that secret is deterministic. An honest submitter's artifact passes them by construction, so a failure is the submitter's deviation (case~2), and success means the authority's rejection was false (case~3).
+
+For $e=\KC$ with coins $m$ in a $\REFUTE$ notice that verifies under $\pksub$: by EUF-CMA the submitter signed them, and encapsulation is deterministic in $m$. If it yields $\mathit{ct}'\neq\mathit{ct}$, the submitter signed coins that are not those of its encapsulation (case~2). If $\mathit{ct}'=\mathit{ct}$ and $\kc$ confirms under the resulting $\shs'$, then $\textnormal{Decaps}(\mathit{ct})=\shs'$ except by a decapsulation failure, and an authority following the protocol would not have answered $\KC$ (case~3, up to $\varepsilon_{\mathrm{df}}$). If $\mathit{ct}'=\mathit{ct}$ and $\kc$ does not confirm, the submitter signed a tag not derived from its own secret (case~2). Without signed coins, public evidence admits both a submitter that signed a wrong tag and an authority that lied: case~4. The cases are defined by mutually exclusive public checks.\qed
+
+\subsection*{Proof of Proposition~\ref{prop:record} (Public record)}
+
+Two quorums share at least $2q-n>f$ witnesses, so they share an honest one. An honest witness cosigns a head only with a valid consistency proof from the last head it cosigned, so by collision resistance the entries of the heads it cosigns form a chain of prefixes. (i) Two quorum heads were both cosigned by that witness, except through a forged cosignature, so one's entries are a prefix of the other's. (ii) Let $e$ be in a quorum head $S$ with all times before $d$, and let $S'$ be a quorum head with all times at least $d$. The shared honest witness cosigned $S$ at a time before $d$ and $S'$ at a time at least $d$; its clock never runs back, so it cosigned $S'$ after $S$, and $S'$ extends $S$ and contains $e$.\qed
+
+\subsection*{Proof of Theorem~\ref{thm:acc} (Accountability)}
+
+\emph{Fairness.} We show that each verdict $\alg{J}$ can output is true, except in the events listed in the theorem: a forged signature under one of the three parties' keys or a witness's key, a SHA3-256 or SHA-256 collision, or a decapsulation failure. An honest party computes a deadline at most $\mu$ later than the judge does (Section~\ref{sec:assumptions}) and acts $2\mu$ before it, hence at least $\mu$ before the judge's; by (L) its entry is then in a quorum head dated before the deadline, so by Proposition~\ref{prop:record} it is never late.
+\begin{itemize}
+\item \emph{Custody, $\Pinf$.} A receipt under $\pkinf$ was signed by the infrastructure. One following the protocol receipted the artifact only after $\alg{Ingest}$ passed, kept it, and by (L) its answer reaches $\alg{J}$.
+\item \emph{Service, $\Pinf$.} An honest infrastructure sees every $\MISSING$ for an artifact it receipted and publishes the artifact within $\Wsrv$. The deadline $d$ counts from upper bounds on the dates of the filing and of the complaint, so it is no earlier than the one the infrastructure met.
+\item \emph{Equivocation, $\Pauth$.} The authority signed both statements; one following the protocol never signs both $\OPEN$ and $\REJECT$, or two different rejections, for one artifact.
+\item \emph{Availability, $\Pauth$.} Suppose the authority follows the protocol. Either it is served the artifact, or it finds the artifact in the record, or it publishes $\MISSING$ in time. In the third case the service step has output $\Pinf$ unless the artifact is in the record by $d\le\tfile+2\Wsrv$. So whenever this step is reached the authority has had the artifact for at least $\taustar-(\tfile+2\Wsrv)\ge\Wmin-2\Wsrv\ge\Wsrv$ before the deadline, up to a delay $\mu$ to retrieve it, and it publishes an $\OPEN$ or a $\REJECT$ that is not late. It knows $\taustar$: $\taupub$ is in the artifact, $\Wmin$ is its own, $\tfile$ is on the record, and an extension needs its signature.
+\item \emph{Opening, $\Pauth$.} An authority following the protocol publishes the $(P,r)$ that $\alg{Reveal}$ returned, which reproduces $\Hcommit$ by step~5 of Section~\ref{sec:decrypt}.
+\item \emph{Rejection with release.} Each branch is a case of Proposition~\ref{prop:attr}; in addition, an authority following the protocol releases $\shs$ by $\taustar$, so ``not released'' is its deviation.
+\item \emph{Key-confirmation rejection.} The individual branches are cases~2 and~3 of Proposition~\ref{prop:attr}. The joint verdict $\Psub\vee\Pauth$ is false only if both followed the protocol, in which case the authority answered $\KC$ to an honest artifact, which requires a decapsulation failure.
+\end{itemize}
+An honest submitter is never named individually except through these events: it signs only its own coins, which reproduce $\mathit{ct}$ with a confirming tag, and its artifact opens under its own secret. The union bound over the events gives~$\varepsilon$.
+
+\emph{Completeness.} Let $\Hart$ be filed and let $\gamma(\Hart)$ fail, so $\taustar<\infty$, and let the record have a quorum head dated $\taustar+\mu$ or later. The filing step passes. If custody and service output nothing, their deadlines have passed, since $d\le\tfile+2\Wsrv+\mu\le\taustar$. If neither equivocation nor availability outputs $\Pauth$, there is an $\OPEN$ or a $\REJECT$ that is not late. An $\OPEN$ that reproduced the commitment would make the goal hold, so an $\OPEN$ yields $\Pauth$; a $\REJECT$ yields a nonempty verdict on every branch once $\taustar$ has passed.
+
+\emph{Individuality.} By inspection, the only non-individual verdict is that of the key-confirmation step without signed coins.\qed
+
+\subsection*{Proof of Theorem~\ref{thm:context} (Context binding)}
+
+(a) Changing any listed parameter changes a field of the core transcript, so by the strict encoding $T'\neq T$, and $\Htr$ and $\Hart$ change unless SHA3-256 collides. An $A'$ that names the honest submitter and passes $\alg{Ingest}$ carries a valid signature under $\vksub$ on its digest; by EUF-CMA the submitter signed that digest, and by collision resistance $A'$ has the components of the artifact it signed. (b) Steps~1--3 of the proof of Theorem~\ref{thm:bb}, applied to the single artifact $A$, bound the probability that a transcript with another core hash carries a tag that confirms under $A$'s shared secret.\qed
+
+\subsection*{Proof of Theorem~\ref{thm:temporal} (Temporal integrity)}
+
+If a modified chain $(T'_1,\dots,T'_n)$ in one context passes verification but differs from the honest chain, let $j$ be the least index with $T'_j\neq T_j$. Minimality gives a correct $\Hchain{j-1}$ in $T'_j$ (for $j=1$, the genesis of the context), so $T'_j\neq T_j$ with $H(\lab{transcript},T'_j)=\Hchain{j}$ is a collision. For omission of artifact $j$, artifact $j+1$'s transcript contains $\Hchain{j}$, which cannot be recomputed without $T_j$; substituting any other value breaks verification at $j+1$, and the dangling reference is detectable against the independently published head.\qed
+
+\section{Known-Answer Test}\label{app:kat}
+
+The following vector pins the deterministic parts of the construction (suite~1, \ver). The ML-DSA-65 signature is randomized and so is checked by verification rather than fixed. All values are hex unless noted. The authority KEM seed is 64 bytes ($d\|z$); signing seeds are 32 bytes. HPKE uses KEM \texttt{0x0041}, KDF \texttt{0x0001}, AEAD \texttt{0x0002}, $\mathit{info}=\enc(\lab{hpke-info})$, and an empty PSK. Hashes over tuples spread the tuple's fields (Section~\ref{sec:encoding}). The windows are in seconds and \texttt{tau\_pub} is 2027-04-01 00:00 UTC; \texttt{rec} stands for the digest of a record configuration.
+The vector is printed by \texttt{csvs-seal kat} and stored as \texttt{kat/csvs-v6-kat.json}; \texttt{kat/independent\_kat.py}, a separately written script that uses different ML-KEM and ML-DSA code, recomputes the same values.
+
+\begin{Verbatim}[fontsize=\footnotesize,frame=single]
+# inputs
+authority_kem_seed 28b5f47f37b26a16c1e1765b41da06791304733895a1a12b3c22a43ff638795d
+                   4280f71fb7b8a367bbbf5534ae2eebe013dafaad16af77d3fd87bf35dcaf3347
+authority_sig_seed 4412427b9e3bbc5df9dd8ad0693ee3f2c4d035c38255b366acd2e2037aded4cd
+submitter_sig_seed e30b4822947bb7468fca37d4347c950deeb27882c1e29bf2e28e7d20734ae88f
+policy             W_min 7776000    W_srv 604800    W_file 86400
+rec                9d1f6c0b5a7e43d28c61f4b7e2903a5dd47c1e86b90f35a2c8e7164d3fb2a950
+ctx                "bugbounty/acme-web"     index 1     tau_pub 1806537600
+r                  27f5b79e63ff22bf2d2f1220a3e3e68112bc84a7a2e64d1938505993d3372b17
+m                  f454de8e2eda48487c10b1c4339caeb84e5de5194917d2b778cf253360fbe12a
+fields (in order):
+  title    = "Stored XSS in profile name"
+  asset    = "app.acme.example"
+  weakness = "CWE-79"
+  details  = "Set display name to <img src=x onerror=alert(1)> and open /team."
+
+# outputs
+fp_auth    8b5f19a4512a416f56d15eabaa75c3f0092903146ffcf4278d9073f5bfe8f62a
+fp_sub     dfd8446d2558003d79f5eed230ba0aca7a5495f74b1da9d39486dcce6123b18b
+genesis    a0db748adfdff2c413bbe4de76bc4125a63959eef597276bf90f355a5009c571
+H_commit   ae4133c090ccfbe5f314da5ce85153f6334b68afa95d52cadff99cddf551c76a
+ss         aee490ce68af9d06d99586897db482909d2c27010a3b6de42c125c7a063ce649
+H_ct       fba9f309354e17b27de5f1322b266275c6dd68e2c9d7c1e46379539cf83079f0
+hpke_key   8bcc084e709faf5a1bcd4e45355c5696a8c92fb04d8a959e5475299d784bfb2a
+hpke_nonce 89a7b2e1580119e2eb652d8b
+kc         b3893182240e7ecf95715a122e18e3c4f60fb0e12931dce3bf8fea88bb07e87a
+H_tr       20eedabe484410a3185bd0f2f9505edb655935c0653950d9df14e9f1c4836452
+H_art      ada9c679848f913b31185d3d19ee012db292c40d37159aa8e3b4f7264c52f1cc
+|M| 236    |transcript| 279    |C| 4112    |artifact| 8824
+\end{Verbatim}
+
+\section{Changes from Version 5}\label{app:changes}
+
+Version~5 (December 2026, \href{https://doi.org/10.5281/zenodo.25844168}{doi:10.5281/zenodo.25844168}) used the protocol \texttt{CSVS-v5}. The transcript and the authority fingerprint have new fields, so artifacts of the two versions do not interoperate. The full history, back to Version~1, is in \texttt{CHANGELOG.md} in the repository.
+
+\paragraph{Errors corrected.}
+\begin{enumerate}
+\item \emph{An honest submitter could be framed.} Released coins were not signed, and coins that did not reproduce $\mathit{ct}$ counted against the submitter, so any party could hand in random ones and obtain the verdict $\Psub$. This contradicted Theorem~3(a) of Version~5; the proof assumed that the coins were the submitter's. Coins now count only in a signed $\REFUTE$ notice.
+\item \emph{The publication date was in no signed object.} The judge took it as an input, so an authority could answer every complaint with ``the date has not come''. The date is now in the transcript, bounded by a policy under the pin (Section~\ref{sec:deadlines}), and the judge reads time from the record.
+\item \emph{A timestamp was treated as a publication.} An RFC~3161 token is private to its requester. It cannot prevent chain forks, make a statement discoverable, or prove that one is missing, and Version~5 relied on it for all three. Section~\ref{sec:anchoring} separates dating from publishing, and Section~\ref{sec:record} specifies and proves the public record.
+\item \emph{The judge accepted the submitter's key as an input.} A wrong key made $\alg{Ingest}$ fail and blamed the infrastructure. The key now comes from the artifact that passes $\alg{Ingest}$.
+\item Reference~\cite{asw97} named the wrong second author.
+\end{enumerate}
+
+\paragraph{Gaps closed.}
+\begin{enumerate}[resume]
+\item \emph{Refusal at intake.} Without a receipt there was no verdict, so refusing a report was the easiest way to suppress it. The submitter now files the artifact itself.
+\item \emph{Silence is attributed individually.} A missing statement yielded $\Pauth\vee\Pinf$. With the $\MISSING$ complaint and its service window it yields $\Pauth$.
+\item \emph{Stockpiled timestamps.} A timestamp now gives priority only if the artifact is filed within $\Wfile$.
+\item \emph{Partial openings are in the Backend Blindness game.} They were used in the case study but not modeled. The bound's HMAC-SHA3-256 term grows from 2 to $k+1$.
+\item \emph{Quantum adversaries} are addressed explicitly (Section~\ref{sec:assumptions}).
+\end{enumerate}
+
+\paragraph{Implementation and evaluation.} \texttt{csvs-seal} adds the record, witnesses, and authority watcher; the attack table grows from 16 to 26 rows; and the behavior matrix is new. All measurements were repeated, on a different machine. Unsourced cost figures for anchoring were removed. The code is now at \url{https://github.com/juanrodriguezmonti/csvs}; the address given in Version~5 is no longer the project's.
+
+\paragraph{A lesson.} The framing error survived a written proof, a passing test suite, and a table of attacks, because all three were built by asking what a deviating party would do and none by asking who hands the evidence to the judge. The behavior matrix, with a stranger posting forged evidence in every run, exists for that reason.
+
+
+\begin{thebibliography}{99}\small
+
+\bibitem{ibm2025} IBM Security, \emph{Cost of a Data Breach Report 2025}, 2025.
+
+\bibitem{h1incident} HackerOne, ``Resolving a confidentiality incident,'' public disclosure (report \#1622449), July 2022. \url{https://hackerone.com/reports/1622449}.
+
+\bibitem{haber} S. Haber and W. S. Stornetta, ``How to time-stamp a digital document,'' \emph{Journal of Cryptology}, vol.~3, no.~2, pp.~99--111, 1991.
+
+\bibitem{ots} P. Todd, ``OpenTimestamps: Scalable, trustless, distributed timestamping with Bitcoin,'' 2016. \url{https://opentimestamps.org}.
+
+\bibitem{rfc6962} B. Laurie, A. Langley, and E. Kasper, ``Certificate Transparency,'' RFC~6962, IETF, 2013.
+
+\bibitem{ctqueue} B. Laurie, ``Certificate Transparency,'' \emph{ACM Queue}, vol.~12, no.~8, 2014.
+
+\bibitem{rekor} Sigstore Project, ``Rekor: software supply-chain transparency log,'' 2024. \url{https://github.com/sigstore/rekor}.
+
+\bibitem{rekorv2} H. Blauzvern (Sigstore), ``Rekor v2 GA---cheaper to run, simpler to maintain,'' Sigstore blog, Oct.~2025. \url{https://blog.sigstore.dev/rekor-v2-ga/}.
+
+\bibitem{blum} M. Blum, ``Coin flipping by telephone,'' in \emph{Proc. CRYPTO}, 1981.
+
+\bibitem{bcc} G. Brassard, D. Chaum, and C. Cr\'epeau, ``Minimum disclosure proofs of knowledge,'' \emph{J. Computer and System Sciences}, vol.~37, no.~2, pp.~156--189, 1988.
+
+\bibitem{helios} B. Adida, ``Helios: web-based open-audit voting,'' in \emph{Proc. USENIX Security}, 2008.
+
+\bibitem{may} T. May, ``Timed-release crypto,'' Cypherpunks mailing list, 1993.
+
+\bibitem{rsw} R. L. Rivest, A. Shamir, and D. A. Wagner, ``Time-lock puzzles and timed-release crypto,'' MIT/LCS/TR-684, 1996.
+
+\bibitem{bonehnaor} D. Boneh and M. Naor, ``Timed commitments,'' in \emph{Proc. CRYPTO}, 2000.
+
+\bibitem{vdf} D. Boneh, J. Bonneau, B. B\"unz, and B. Fisch, ``Verifiable delay functions,'' in \emph{Proc. CRYPTO}, 2018.
+
+\bibitem{pietrzak} K. Pietrzak, ``Simple verifiable delay functions,'' in \emph{Proc. ITCS}, 2019.
+
+\bibitem{wesolowski} B. Wesolowski, ``Efficient verifiable delay functions,'' in \emph{Proc. EUROCRYPT}, 2019.
+
+\bibitem{tlock} N. Gailly, K. Melissaris, and Y. Romailler, ``tlock: practical timelock encryption from threshold BLS,'' IACR ePrint 2023/189, 2023.
+
+\bibitem{securedrop} Freedom of the Press Foundation, ``SecureDrop,'' 2024. \url{https://securedrop.org}.
+
+\bibitem{globaleaks} Hermes Center for Transparency and Digital Human Rights, ``GlobaLeaks,'' 2024. \url{https://www.globaleaks.org}.
+
+\bibitem{coniks} M. S. Melara, A. Blankstein, J. Bonneau, E. W. Felten, and M. J. Freedman, ``CONIKS: bringing key transparency to end users,'' in \emph{Proc. USENIX Security}, 2015.
+
+\bibitem{asw97} N. Asokan, M. Schunter, and M. Waidner, ``Optimistic protocols for fair exchange,'' in \emph{Proc. ACM CCS}, pp.~6--17, 1997.
+
+\bibitem{asw96} N. Asokan, M. Schunter, and M. Waidner, ``Optimistic protocols for multi-party fair exchange,'' IBM Research Report RZ-2892, 1996.
+
+\bibitem{franklinreiter} M. K. Franklin and M. K. Reiter, ``The design and implementation of a secure auction service,'' \emph{IEEE Trans. Software Engineering}, vol.~22, no.~5, pp.~302--312, 1996.
+
+\bibitem{hydra} L. Breidenbach, P. Daian, F. Tram\`er, and A. Juels, ``Enter the Hydra: towards principled bug bounties and exploit-resistant smart contracts,'' in \emph{Proc. USENIX Security}, 2018.
+
+\bibitem{keccak} G. Bertoni, J. Daemen, M. Peeters, and G. Van Assche, ``Keccak,'' in \emph{Proc. EUROCRYPT}, 2011.
+
+\bibitem{fips202} NIST, \emph{FIPS 202: SHA-3 Standard}, 2015.
+
+\bibitem{fips203} NIST, \emph{FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard}, 2024.
+
+\bibitem{fips204} NIST, \emph{FIPS 204: Module-Lattice-Based Digital Signature Standard}, 2024.
+
+\bibitem{rfc9180} R. Barnes, K. Bhargavan, B. Lipp, and C. Wood, ``Hybrid Public Key Encryption,'' RFC~9180, IETF, 2022.
+
+\bibitem{hpkepq} R. Barnes and D. Connolly, ``Post-quantum and post-quantum/traditional hybrid algorithms for HPKE,'' draft-ietf-hpke-pq-05, IETF, 2026.
+
+\bibitem{cdm23} C. Cremers, A. Dax, and N. Medinger, ``Keeping up with the KEMs: stronger security notions for KEMs and automated analysis of KEM-based protocols,'' IACR ePrint 2023/1933, 2023.
+
+\bibitem{schmieg} S. Schmieg, ``Unbindable Kemmy Schmidt: ML-KEM is neither MAL-BIND-K-CT nor MAL-BIND-K-PK,'' IACR ePrint 2024/523, 2024.
+
+\bibitem{dualprf} M. Backendal, M. Bellare, F. G\"unther, and M. Scarlata, ``When messages are keys: is HMAC a dual-PRF?,'' in \emph{Proc. CRYPTO}, 2023.
+
+\bibitem{xwing} M. Barbosa, D. Connolly, J. Duarte, A. Kaiser, P. Schwabe, K. Varner, and B. Westerbaan, ``X-Wing: the hybrid KEM you've been looking for,'' \emph{IACR Communications in Cryptology}, vol.~1, no.~1, 2024.
+
+\bibitem{purbs} K. Nikitin, L. Barman, W. Lueks, M. Underwood, J.-P. Hubaux, and B. Ford, ``Reducing metadata leakage from encrypted files and communication with PURBs,'' \emph{Proc. Privacy Enhancing Technologies}, vol.~2019, no.~4, pp.~6--33, 2019.
+
+\bibitem{edpb} European Data Protection Board, ``Guidelines 02/2025 on processing of personal data through blockchain technologies,'' public consultation draft, 2025.
+
+\bibitem{adr02} J. H. An, Y. Dodis, and T. Rabin, ``On the security of joint signature and encryption,'' in \emph{Proc. EUROCRYPT}, LNCS~2332, pp.~83--107, 2002.
+
+\bibitem{ktv10} R. K\"usters, T. Truderung, and A. Vogt, ``Accountability: definition and relationship to verifiability,'' in \emph{Proc. ACM CCS}, pp.~526--535, 2010.
+
+\bibitem{keb19} R. K\"unnemann, I. Esiyok, and M. Backes, ``Automated verification of accountability in security protocols,'' in \emph{Proc. IEEE CSF}, 2019.
+
+\bibitem{tamarin} S. Meier, B. Schmidt, C. Cremers, and D. Basin, ``The TAMARIN prover for the symbolic analysis of security protocols,'' in \emph{Proc. CAV}, 2013.
+
+\bibitem{cosi} E. Syta, I. Tamas, D. Visher, D. I. Wolinsky, P. Jovanovic, L. Gasser, N. Gailly, I. Khoffi, and B. Ford, ``Keeping authorities `honest or bust' with decentralized witness cosigning,'' in \emph{Proc. IEEE S\&P}, 2016.
+
+\bibitem{sigsum} Sigsum Project, ``Sigsum: a minimal transparency log with witness cosigning.'' \url{https://www.sigsum.org}.
+
+\bibitem{c2spcosig} C2SP, ``Transparency log cosignatures'' (\texttt{tlog-cosignature}), Community Cryptography Specification Project. \url{https://c2sp.org/tlog-cosignature}.
+
+\bibitem{scitt} H. Birkholz, A. Delignat-Lavaud, C. Fournet, Y. Deshpande, and S. Lasker, ``An Architecture for Trustworthy and Transparent Digital Supply Chains,'' RFC~9943, IETF, June 2026.
+
+\bibitem{rfc4998} T. Gondrom, R. Brandner, and U. Pordesch, ``Evidence Record Syntax (ERS),'' RFC~4998, IETF, 2007.
+
+\bibitem{rfc9162} B. Laurie, E. Messeri, and R. Stradling, ``Certificate Transparency Version 2.0,'' RFC~9162, IETF, 2021.
+
+\bibitem{rfc3161} C. Adams, P. Cain, D. Pinkas, and R. Zuccherato, ``Internet X.509 Public Key Infrastructure Time-Stamp Protocol (TSP),'' RFC~3161, IETF, 2001.
+
+\end{thebibliography}
+
+
+\end{document}
